@@ -1,0 +1,247 @@
+//
+//  SyntheticFeed.swift
+//  Account
+//
+
+import Foundation
+import Articles
+import ArticlesDatabase
+import RSParser
+
+/// Implemented by the app / EmailImporter integration layer to pull newsletter emails
+/// into an account's synthetic newsletter feed during refresh cycles.
+@MainActor public protocol NewsletterFeedRefresher: AnyObject {
+	func refreshNewsletterFeed(for account: Account) async
+}
+
+public extension Feed {
+
+	nonisolated var isSynthetic: Bool {
+		SyntheticFeedIdentifier.isSyntheticFeedID(url)
+	}
+
+	nonisolated var isReadLaterFeed: Bool {
+		SyntheticFeedIdentifier.isReadLaterFeedID(url)
+	}
+
+	nonisolated var isNewsletterFeed: Bool {
+		SyntheticFeedIdentifier.isNewsletterFeedID(url)
+	}
+
+	nonisolated var isTrashFeed: Bool {
+		SyntheticFeedIdentifier.isTrashFeedID(url)
+	}
+}
+
+public extension Account {
+
+	/// Ensures the account's Read Later synthetic feed exists, creating and syncing it if needed.
+	@discardableResult
+	func ensureReadLaterFeed(defaultName: String = NSLocalizedString("Read Later", comment: "Read Later synthetic feed name")) async throws -> Feed {
+		try await ensureSyntheticFeed(url: SyntheticFeedIdentifier.defaultReadLaterFeedURL, defaultName: defaultName)
+	}
+
+	/// Ensures the account's unified Newsletters synthetic feed exists, creating and syncing it if needed.
+	@discardableResult
+	func ensureNewsletterFeed(defaultName: String = NSLocalizedString("Newsletters", comment: "Newsletters synthetic feed name")) async throws -> Feed {
+		try await ensureSyntheticFeed(url: SyntheticFeedIdentifier.defaultNewsletterFeedURL, defaultName: defaultName)
+	}
+
+	/// Ensures the account's Trash synthetic feed exists, creating and syncing it if needed.
+	@discardableResult
+	func ensureTrashFeed(defaultName: String = NSLocalizedString("Trash", comment: "Trash synthetic feed name")) async throws -> Feed {
+		try await ensureSyntheticFeed(url: SyntheticFeedIdentifier.defaultTrashFeedURL, defaultName: defaultName)
+	}
+
+	/// Ensures a synthetic feed with the given custom-scheme URL exists on this account.
+	@discardableResult
+	func ensureSyntheticFeed(url: String, defaultName: String) async throws -> Feed {
+		guard SyntheticFeedIdentifier.isSyntheticFeedID(url) else {
+			throw AccountError.invalidParameter
+		}
+		if let existing = existingFeed(withURL: url) {
+			return existing
+		}
+		guard type == .onMyMac || type == .cloudKit else {
+			throw AccountError.invalidParameter
+		}
+
+		if let cloudKitDelegate = delegate as? CloudKitAccountDelegate {
+			return try await cloudKitDelegate.createSyntheticFeed(url: url, name: defaultName)
+		}
+
+		let feed = createFeed(with: defaultName, url: url, feedID: url, homePageURL: nil)
+		feed.editedName = defaultName
+		addFeedToTreeAtTopLevel(feed)
+		return feed
+	}
+
+	/// Inserts or updates synthetic articles (Read Later / Newsletters / Trash) without purging older entries,
+	/// and triggers immediate iCloud sync when backed by CloudKit.
+	@discardableResult
+	func saveSyntheticItems(_ parsedItems: Set<ParsedItem>, toFeedURL feedURL: String, defaultFeedName: String) async throws -> ArticleChanges {
+		guard !parsedItems.isEmpty else {
+			return ArticleChanges()
+		}
+		let feed = try await ensureSyntheticFeed(url: feedURL, defaultName: defaultFeedName)
+		let changes = await updateAsync(feedID: feed.feedID, parsedItems: parsedItems, deleteOlder: false)
+
+		if let cloudKitDelegate = delegate as? CloudKitAccountDelegate {
+			await cloudKitDelegate.syncSyntheticArticleChanges(changes)
+		}
+
+		return changes
+	}
+
+	/// Moves Read Later or Newsletter articles into this account's synced Trash feed,
+	/// marking them read so they never inflate unread counts, and deletes the originals locally and in iCloud.
+	func moveSyntheticArticlesToTrash(_ articles: [Article], trashedAt: Date = Date()) async throws {
+		let movable = articles.filter { $0.accountID == accountID && $0.canMoveToTrash }
+		guard !movable.isEmpty else {
+			return
+		}
+
+		let trashFeed = try await ensureTrashFeed()
+		let trashItems = Set(movable.map { article in
+			Self.makeParsedItem(
+				from: article,
+				targetFeedURL: trashFeed.url,
+				uniqueID: SyntheticFeedIdentifier.makeTrashUniqueID(originalFeedID: article.feedID, originalUniqueID: article.uniqueID),
+				dateModifiedOverride: trashedAt
+			)
+		})
+
+		let changes = await updateAsync(feedID: trashFeed.feedID, parsedItems: trashItems, deleteOlder: false)
+		let insertedIDs = Set((changes.new ?? []).map(\.articleID)).union((changes.updated ?? []).map(\.articleID))
+		if !insertedIDs.isEmpty {
+			_ = await updateStatusesAsync(articleIDs: insertedIDs, statusKey: .read, flag: true)
+			_ = await updateStatusesAsync(articleIDs: insertedIDs, statusKey: .starred, flag: false)
+		}
+
+		if let cloudKitDelegate = delegate as? CloudKitAccountDelegate {
+			await cloudKitDelegate.syncSyntheticArticleChanges(changes)
+		}
+
+		try await deleteSyntheticArticles(articleIDs: Set(movable.map(\.articleID)))
+	}
+
+	/// Restores trashed articles back to their original Read Later or Newsletters feed,
+	/// then removes them from Trash locally and in iCloud.
+	func restoreTrashedArticles(_ articles: [Article]) async throws {
+		let trashed = articles.filter { $0.accountID == accountID && $0.isTrashedArticle }
+		guard !trashed.isEmpty else {
+			return
+		}
+
+		var itemsByOriginalFeed = [String: Set<ParsedItem>]()
+		for article in trashed {
+			let parsed = SyntheticFeedIdentifier.parseTrashUniqueID(article.uniqueID)
+			let targetFeedURL = parsed?.originalFeedID ?? SyntheticFeedIdentifier.defaultReadLaterFeedURL
+			let originalUniqueID = parsed?.originalUniqueID ?? article.uniqueID
+			let item = Self.makeParsedItem(
+				from: article,
+				targetFeedURL: targetFeedURL,
+				uniqueID: originalUniqueID,
+				dateModifiedOverride: nil
+			)
+			itemsByOriginalFeed[targetFeedURL, default: []].insert(item)
+		}
+
+		for (feedURL, items) in itemsByOriginalFeed {
+			let defaultName = SyntheticFeedIdentifier.isNewsletterFeedID(feedURL)
+				? NSLocalizedString("Newsletters", comment: "Newsletters synthetic feed name")
+				: NSLocalizedString("Read Later", comment: "Read Later synthetic feed name")
+			_ = try await saveSyntheticItems(items, toFeedURL: feedURL, defaultFeedName: defaultName)
+		}
+
+		try await deleteSyntheticArticles(articleIDs: Set(trashed.map(\.articleID)))
+	}
+
+	/// Permanently deletes all articles in Trash whose `trashedAt` timestamp (`dateModified ?? status.dateArrived`)
+	/// is older than `days` days — removing both local SQLite storage and iCloud CloudKit records/assets.
+	@discardableResult
+	func purgeExpiredTrashArticles(olderThanDays days: Int, referenceDate: Date = Date()) async throws -> Int {
+		guard days > 0, let trashFeed = existingFeed(withURL: SyntheticFeedIdentifier.defaultTrashFeedURL) else {
+			return 0
+		}
+
+		let cutoff = referenceDate.addingTimeInterval(-TimeInterval(days) * 24 * 60 * 60)
+		let trashedArticles = await fetchArticlesAsync(.feed(trashFeed))
+		let expiredIDs = Set(trashedArticles.compactMap { article -> String? in
+			let trashedDate = article.dateModified ?? article.status.dateArrived
+			return trashedDate < cutoff ? article.articleID : nil
+		})
+
+		guard !expiredIDs.isEmpty else {
+			return 0
+		}
+
+		try await deleteSyntheticArticles(articleIDs: expiredIDs)
+		return expiredIDs.count
+	}
+
+	/// Permanently empties all articles in Trash locally and in iCloud.
+	@discardableResult
+	func emptyTrash() async throws -> Int {
+		guard let trashFeed = existingFeed(withURL: SyntheticFeedIdentifier.defaultTrashFeedURL) else {
+			return 0
+		}
+		let trashedArticles = await fetchArticlesAsync(.feed(trashFeed))
+		let allIDs = Set(trashedArticles.map(\.articleID))
+		guard !allIDs.isEmpty else {
+			return 0
+		}
+		try await deleteSyntheticArticles(articleIDs: allIDs)
+		return allIDs.count
+	}
+
+	/// Permanently deletes synthetic articles locally and propagates deletion to CloudKit (status + content + CKAsset).
+	func deleteSyntheticArticles(articleIDs: Set<String>) async throws {
+		guard !articleIDs.isEmpty else {
+			return
+		}
+		if let cloudKitDelegate = delegate as? CloudKitAccountDelegate {
+			try await cloudKitDelegate.deleteSyntheticArticles(articleIDs: articleIDs)
+		} else {
+			await delete(articleIDs: articleIDs)
+		}
+	}
+
+	private static func makeParsedItem(
+		from article: Article,
+		targetFeedURL: String,
+		uniqueID: String,
+		dateModifiedOverride: Date?
+	) -> ParsedItem {
+		let parsedAuthors: Set<ParsedAuthor>?
+		if let authors = article.authors, !authors.isEmpty {
+			parsedAuthors = Set(authors.map {
+				ParsedAuthor(name: $0.name, url: $0.url, avatarURL: $0.avatarURL, emailAddress: $0.emailAddress)
+			})
+		} else {
+			parsedAuthors = nil
+		}
+
+		return ParsedItem(
+			syncServiceID: nil,
+			uniqueID: uniqueID,
+			feedURL: targetFeedURL,
+			url: article.rawLink,
+			externalURL: article.rawExternalLink,
+			title: article.title,
+			language: nil,
+			contentHTML: article.contentHTML,
+			contentText: article.contentText,
+			markdown: article.markdown,
+			summary: article.summary,
+			imageURL: article.rawImageLink,
+			thumbnailURL: article.rawThumbnailLink,
+			bannerImageURL: article.rawImageLink,
+			datePublished: article.datePublished,
+			dateModified: dateModifiedOverride ?? article.dateModified,
+			authors: parsedAuthors,
+			tags: nil,
+			attachments: nil
+		)
+	}
+}

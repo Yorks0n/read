@@ -1,0 +1,1177 @@
+//
+//  AppDelegate.swift
+//  NetNewsWire
+//
+//  Created by Brent Simmons on 7/11/15.
+//  Copyright © 2015 Ranchero Software, LLC. All rights reserved.
+//
+
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import UserNotifications
+import os
+import Articles
+import Account
+import ActivityLog
+import ErrorLog
+import RSCore
+import RSCoreObjC
+import RSCoreResources
+import RSWeb
+import Secrets
+import CrashReporter
+import Sparkle
+import Images
+import HTMLMetadata
+
+let appName = "Read"
+
+@MainActor var appDelegate: AppDelegate!
+
+@main
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSUserInterfaceValidations, UNUserNotificationCenterDelegate, UnreadCountProvider, SPUStandardUserDriverDelegate, SPUUpdaterDelegate {
+
+	static private let logger = Logger(subsystem: Logger.nnwSubsystem, category: "AppDelegate")
+
+	private struct WindowRestorationIdentifiers {
+		static let mainWindow = "mainWindow"
+	}
+
+	private var refreshTimer: AccountRefreshTimer?
+	private var lastRefreshInterval = AppDefaults.refreshInterval
+
+	private var shuttingDown = false {
+		didSet {
+			if shuttingDown {
+				refreshTimer?.shuttingDown = shuttingDown
+				refreshTimer?.invalidate()
+				ArticleStatusSyncTimer.shared.stop()
+			}
+		}
+	}
+
+	private var isShutDownSyncDone = false
+
+	@IBOutlet var debugMenuItem: NSMenuItem!
+	@IBOutlet var useColumnLayoutMenuItem: NSMenuItem?
+	@IBOutlet var showStatusBarMenuItem: NSMenuItem?
+	@IBOutlet var showStatusBarThemeMenuMenuItem: NSMenuItem?
+	@IBOutlet var checkForUpdatesMenuItem: NSMenuItem!
+
+	var unreadCount = 0 {
+		didSet {
+			if unreadCount != oldValue {
+//				MainActor.assumeIsolated {
+					CoalescingQueue.standard.add(self, #selector(updateDockBadge))
+					postUnreadCountDidChangeNotification()
+//				}
+			}
+		}
+	}
+
+	private var mainWindowController: MainWindowController? {
+		var bestController: MainWindowController?
+		for candidateController in mainWindowControllers {
+			if let bestWindow = bestController?.window, let candidateWindow = candidateController.window {
+				if bestWindow.orderedIndex > candidateWindow.orderedIndex {
+					bestController = candidateController
+				}
+			} else {
+				bestController = candidateController
+			}
+		}
+		return bestController
+	}
+
+	private var mainWindowControllers = [MainWindowController]()
+	private lazy var preferencesWindowController = PreferencesWindowController()
+	private var aboutWindowController: AboutWindowController?
+	private var addFeedController: AddFeedController?
+	private var readLaterSheetWindow: NSWindow?
+	private var addFolderWindowController: AddFolderWindowController?
+	private var importOPMLController: ImportOPMLWindowController?
+	private var exportOPMLController: ExportOPMLWindowController?
+	private var keyboardShortcutsWindowController: WebViewWindowController?
+	private var inspectorWindowController: InspectorWindowController?
+	private var activityWindowController: CurrentActivityWindowController?
+	private var activityLogWindowController: ActivityLogWindowController?
+	private var errorLogWindowController: ErrorLogWindowController?
+	private var dinosaurWindowController: DinosaursWindowController?
+	private var crashReportWindowController: CrashReportWindowController? // For testing only
+	private var cloudKitStatsWindowController: CloudKitStatsWindowController?
+	private var accountStatsWindowController: AccountStatsWindowController?
+	private let appMovementMonitor: RSAppMovementMonitor
+	private var softwareUpdater: SPUUpdater?
+	private var crashReporter: PLCrashReporter?
+
+	private var themeImportPath: String?
+
+	@MainActor override init() {
+		NSMenuItem.rs_disableIcons()
+		NSWindow.allowsAutomaticWindowTabbing = false
+		self.appMovementMonitor = RSAppMovementMonitor()
+		super.init()
+
+		appDelegate = self
+
+		// Register before window restoration, which happens before applicationDidFinishLaunching.
+		AppDefaults.registerDefaults()
+
+		AccountManager.shared.start()
+
+		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidChange(_:)), name: .UnreadCountDidChange, object: AccountManager.shared)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDisplaySettingDidChange(_:)), name: .unreadCountDisplaySettingDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleUserInterfaceColorPaletteDidUpdate(_:)), name: .userInterfaceColorPaletteDidUpdate, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(inspectableObjectsDidChange(_:)), name: .InspectableObjectsDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(importDownloadedTheme(_:)), name: .didEndDownloadingTheme, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(themeImportError(_:)), name: .didFailToImportThemeWithError, object: nil)
+		NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(willSleepNotification(_:)), name: NSWorkspace.willSleepNotification, object: nil)
+		NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWakeNotification(_:)), name: NSWorkspace.didWakeNotification, object: nil)
+	}
+
+	// MARK: - API
+
+	func showAddFolderSheetOnWindow(_ window: NSWindow) {
+		addFolderWindowController = AddFolderWindowController()
+		addFolderWindowController!.runSheetOnWindow(window)
+	}
+
+	func showAddFeedSheetOnWindow(_ window: NSWindow, urlString: String?, name: String?, account: Account?, folder: Folder?) {
+		addFeedController = AddFeedController(hostWindow: window)
+		addFeedController?.showAddFeedSheet(urlString, name, account, folder)
+	}
+
+	// MARK: - NSApplicationDelegate
+
+	func applicationWillFinishLaunching(_ notification: Notification) {
+		FaviconGenerator.templateImage = Assets.Images.faviconTemplate
+		applyUserInterfaceColorPalette()
+
+		installAppleEventHandlers()
+
+		CacheCleaner.purgeIfNecessary()
+	}
+
+	func applicationDidFinishLaunching(_ note: Notification) {
+
+		WebViewConfiguration.resolveBrowserUserAgent()
+		Task {
+			await WebViewConfiguration.compileContentBlockingRules()
+		}
+
+		// Load now, while the app bundle is readable. A translocated app that gets moved can’t read it later.
+		_ = MainWindowKeyboardHandler.shared
+
+		// Hide Sparkle update menu item when no custom appcast URL is configured.
+		checkForUpdatesMenuItem?.isHidden = true
+
+		let isFirstRun = AppDefaults.isFirstRun
+		if isFirstRun {
+			Self.logger.debug("Is first run.")
+		}
+		let localAccount = AccountManager.shared.defaultAccount
+		if isFirstRun && !AccountManager.shared.anyAccountHasAtLeastOneFeed() {
+			// Import default feeds.
+			DefaultFeedsImporter.importDefaultFeeds(account: localAccount)
+		}
+
+		updateColumnLayoutMenuItem()
+		updateStatusBarMenuItems()
+
+		if mainWindowController == nil {
+			let mainWindowController = createAndShowMainWindow()
+			mainWindowController.restoreStateFromUserDefaults()
+		}
+
+		if isFirstRun {
+			mainWindowController?.window?.center()
+		}
+
+		NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+			MainActor.assumeIsolated {
+				self.userDefaultsDidChange()
+			}
+		}
+
+		DispatchQueue.main.async {
+			self.unreadCount = AccountManager.shared.unreadCount
+		}
+
+		if !Platform.isRunningUnitTests {
+			if InspectorWindowController.shouldOpenAtStartup {
+				toggleInspectorWindow(self)
+			}
+			if CurrentActivityWindowController.shouldOpenAtStartup {
+				showActivityWindow(self)
+			}
+			if ActivityLogWindowController.shouldOpenAtStartup {
+				showActivityLog(self)
+			}
+			if ErrorLogWindowController.shouldOpenAtStartup {
+				showErrorLog(self)
+			}
+			if AccountStatsWindowController.shouldOpenAtStartup {
+				showAccountStats(self)
+			}
+			if DinosaursWindowController.shouldOpenAtStartup {
+				showDinosaursWindow(self)
+			}
+		}
+
+		ArticleThemesManager.shared.start()
+		NetworkMonitor.shared.start()
+		ReadLaterManager.shared.start()
+		NewsletterSyncManager.shared.start()
+		TrashRetentionManager.shared.start()
+		StorageRetentionManager.shared.start()
+		installReadLaterMenuItems()
+
+#if !SKIP_APP_GROUP_ACCESS
+		ExtensionContainersFile.shared.start()
+		ExtensionFeedAddRequestFile.shared.start()
+#endif
+
+		refreshTimer = AccountRefreshTimer()
+		ArticleStatusSyncTimer.shared.start()
+
+		// Silent CloudKit pushes don’t need notification permission.
+		NSApplication.shared.registerForRemoteNotifications()
+
+		// Badging the Dock icon needs this permission — it’s not just for alerts.
+		UNUserNotificationCenter.current().requestAuthorization(options: [.badge, .sound, .alert]) { _, _ in }
+
+		UNUserNotificationCenter.current().delegate = self
+		UserNotificationManager.shared.start()
+
+		#if DEBUG
+		refreshTimer!.update()
+		ArticleStatusSyncTimer.shared.update()
+		#else
+		if AppDefaults.suppressSyncOnLaunch {
+			refreshTimer!.update()
+			ArticleStatusSyncTimer.shared.update()
+		} else {
+			DispatchQueue.main.async {
+				self.refreshTimer!.timedRefresh(nil)
+				ArticleStatusSyncTimer.shared.timedRefresh(nil)
+			}
+		}
+		#endif
+
+		if !AppDefaults.showDebugMenu {
+			debugMenuItem.menu?.removeItem(debugMenuItem)
+		}
+	}
+
+	func application(_ application: NSApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([NSUserActivityRestoring]) -> Void) -> Bool {
+		guard let mainWindowController else {
+			return false
+		}
+		mainWindowController.handle(userActivity)
+		return true
+	}
+
+	func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+		// https://github.com/brentsimmons/NetNewsWire/issues/522
+		// I couldn’t reproduce the crashing bug, but it appears to happen on creating a main window
+		// and its views and view controllers. The check below is so that the app does nothing
+		// if the window doesn’t already exist — because it absolutely *should* exist already.
+		// And if the window exists, then maybe the views and view controllers are also already loaded?
+		// We’ll try this, and then see if we get more crash logs like this or not.
+		guard let mainWindowController, mainWindowController.isWindowLoaded else {
+			return false
+		}
+		// Only bring the main window forward when it’s been closed — leave it
+		// alone if it’s already open (or miniaturized).
+		if !mainWindowController.isOpen {
+			mainWindowController.showWindow(self)
+		}
+		return false
+	}
+
+	func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
+		return true
+	}
+
+	func applicationDidBecomeActive(_ notification: Notification) {
+		fireOldTimers()
+		AppNotification.postAppDidBecomeActive()
+	}
+
+	func applicationDidResignActive(_ notification: Notification) {
+		AppNotification.postAppDidGoToBackground()
+		saveState()
+	}
+
+	func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+		Task { @MainActor in
+			await AccountManager.shared.receiveRemoteNotification(userInfo: userInfo)
+		}
+	}
+
+	func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+		guard filename.hasSuffix(ArticleTheme.nnwThemeSuffix) else {
+			return false
+		}
+
+		let url = URL(filePath: filename)
+		importTheme(url: url)
+		return true
+	}
+
+	func applicationWillTerminate(_ notification: Notification) {
+		shuttingDown = true
+		saveState()
+
+		AccountManager.shared.saveAllIfNeeded()
+
+		ArticleThemeDownloader.shared.cleanUp()
+
+		Task { @MainActor in
+			await AccountManager.shared.sendArticleStatusAll()
+			isShutDownSyncDone = true
+		}
+
+		let timeout = Date().addingTimeInterval(2)
+		while !isShutDownSyncDone && RunLoop.current.run(mode: .default, before: timeout) && timeout > Date() { }
+	}
+
+	// MARK: - Notifications
+
+	@objc func unreadCountDidChange(_ note: Notification) {
+		assert(note.object is AccountManager)
+		unreadCount = AccountManager.shared.unreadCount
+	}
+
+	@objc func handleUnreadCountDisplaySettingDidChange(_ notification: Notification) {
+		updateDockBadge()
+	}
+
+	@objc func handleUserInterfaceColorPaletteDidUpdate(_ notification: Notification) {
+		applyUserInterfaceColorPalette()
+	}
+
+	@objc func inspectableObjectsDidChange(_ note: Notification) {
+		MainActor.assumeIsolated {
+			guard let inspectorWindowController = inspectorWindowController, inspectorWindowController.isOpen else {
+				return
+			}
+			inspectorWindowController.objects = objectsForInspector()
+		}
+	}
+
+	func userDefaultsDidChange() {
+		updateColumnLayoutMenuItem()
+		updateStatusBarMenuItems()
+
+		if lastRefreshInterval != AppDefaults.refreshInterval {
+			refreshTimer?.update()
+			lastRefreshInterval = AppDefaults.refreshInterval
+		}
+
+		updateDockBadge()
+	}
+
+	@objc func willSleepNotification(_ note: Notification) {
+		// Pause feed refreshing while the Mac is asleep. Article status syncing is
+		// left running on purpose.
+		Task { @MainActor in
+			refreshTimer?.suspend()
+		}
+	}
+
+	@objc func didWakeNotification(_ note: Notification) {
+		Task { @MainActor in
+			refreshTimer?.resume()
+			ArticleStatusSyncTimer.shared.fireOldTimer()
+		}
+	}
+
+	@objc func importDownloadedTheme(_ note: Notification) {
+		guard let userInfo = note.userInfo,
+			let url = userInfo["url"] as? URL else {
+			return
+		}
+		DispatchQueue.main.async {
+			self.importTheme(url: url)
+		}
+	}
+
+	// MARK: Main Window
+
+	func createMainWindowController() -> MainWindowController {
+		let controller = MainWindowController()
+
+		if !(mainWindowController?.isOpen ?? false) {
+			mainWindowControllers.removeAll()
+		}
+		mainWindowControllers.append(controller)
+		return controller
+	}
+
+	@discardableResult
+	func createAndShowMainWindow() -> MainWindowController {
+		let controller = createMainWindowController()
+		controller.showWindow(self)
+
+		if let window = controller.window {
+			window.restorationClass = Self.self
+			window.identifier = NSUserInterfaceItemIdentifier(rawValue: WindowRestorationIdentifiers.mainWindow)
+		}
+
+		return controller
+	}
+
+	func createAndShowMainWindowIfNecessary() -> MainWindowController {
+		if let mainWindowController {
+			mainWindowController.showWindow(self)
+			return mainWindowController
+		}
+		return createAndShowMainWindow()
+	}
+
+	func removeMainWindow(_ windowController: MainWindowController) {
+		guard mainWindowControllers.count > 1 else { return }
+		if let index = mainWindowControllers.firstIndex(of: windowController) {
+			mainWindowControllers.remove(at: index)
+		}
+	}
+
+	// MARK: NSUserInterfaceValidations
+	func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+		if shuttingDown {
+			return false
+		}
+
+		let isDisplayingSheet = mainWindowController?.isDisplayingSheet ?? false
+
+		if item.action == #selector(refreshAll(_:)) {
+			return AccountManager.shared.canRefresh
+		}
+
+		if item.action == #selector(importOPMLFromFile(_:)) {
+			return AccountManager.shared.activeAccounts.contains(where: { !$0.behaviors.contains(where: { $0 == .disallowOPMLImports }) })
+		}
+
+		if item.action == #selector(addAppNews(_:)) {
+			return !isDisplayingSheet && !AccountManager.shared.anyAccountHasNetNewsWireNewsSubscription() && !AccountManager.shared.activeAccounts.isEmpty
+		}
+
+		if item.action == #selector(showAddFeedWindow(_:))
+			|| item.action == #selector(showAddFolderWindow(_:))
+			|| item.action == #selector(showSaveReadLaterWindow(_:))
+			|| item.action == #selector(importEmailFile(_:)) {
+			return !isDisplayingSheet && !AccountManager.shared.activeAccounts.isEmpty
+		}
+
+		if item.action == #selector(showCloudKitStats(_:)) {
+			return AccountManager.shared.hasiCloudAccount
+		}
+
+		if item.action == #selector(toggleStatusBarThemeMenu(_:)) {
+			return AppDefaults.showStatusBar
+		}
+
+		if item.action == #selector(toggleWebInspectorEnabled(_:)) {
+			(item as! NSMenuItem).state = AppDefaults.webInspectorEnabled ? .on : .off
+		}
+
+		if let isShown = SidebarViewController.smartFeedIsShown(forGoToAction: item.action) {
+			return isShown
+		}
+
+		return true
+	}
+
+	// MARK: UNUserNotificationCenterDelegate
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .badge, .sound])
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+
+		// Wrapper to safely transfer non-Sendable values to MainActor
+		struct UnsafeSendable<T>: @unchecked Sendable {
+			let value: T
+		}
+
+		let wrappedResponse = UnsafeSendable(value: response)
+		let wrappedCompletionHandler = UnsafeSendable(value: completionHandler)
+
+		Task { @MainActor in
+			let response = wrappedResponse.value
+			let userInfo = response.notification.request.content.userInfo
+
+			switch response.actionIdentifier {
+			case UserNotificationManager.ActionIdentifier.markAsRead:
+				handleMarkAsRead(userInfo: userInfo)
+			case UserNotificationManager.ActionIdentifier.markAsStarred:
+				handleMarkAsStarred(userInfo: userInfo)
+			default:
+				mainWindowController?.handle(response)
+			}
+			wrappedCompletionHandler.value()
+		}
+    }
+
+	// MARK: Add Feed
+	@MainActor func addFeed(_ urlString: String?, name: String? = nil, account: Account? = nil, folder: Folder? = nil) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		if windowController.isDisplayingSheet {
+			return
+		}
+
+		showAddFeedSheetOnWindow(windowController.window!, urlString: urlString, name: name, account: account, folder: folder)
+	}
+
+	private func addFeedContainerFromSidebarSelection() -> Container? {
+		guard let container = mainWindowController?.selectedContainerInSidebar() else {
+			return nil
+		}
+		guard let account = container as? Account else {
+			return container
+		}
+		return AddFeedDefaultContainer.substituteContainerIfNeeded(account: account)
+	}
+
+	// MARK: - Dock Badge
+	@objc func updateDockBadge() {
+		Task { @MainActor in
+			NSApplication.shared.dockTile.badgeLabel = AppDefaults.unreadCountDisplay.text(for: unreadCount) ?? ""
+		}
+	}
+
+	// MARK: - Actions
+	@IBAction func showPreferences(_ sender: Any?) {
+		preferencesWindowController.showWindow(self)
+	}
+
+	@IBAction func newMainWindow(_ sender: Any?) {
+		createAndShowMainWindow()
+	}
+
+	@IBAction func showMainWindow(_ sender: Any?) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		windowController.window?.makeKey()
+	}
+
+	@IBAction func showErrorLog(_ sender: Any?) {
+		if errorLogWindowController == nil {
+			errorLogWindowController = ErrorLogWindowController()
+		}
+		errorLogWindowController!.showWindow(self)
+	}
+
+	@IBAction func showDinosaursWindow(_ sender: Any?) {
+		if dinosaurWindowController == nil {
+			dinosaurWindowController = DinosaursWindowController()
+		}
+		dinosaurWindowController!.showWindow(self)
+	}
+
+	@objc func selectFeedInSidebar(_ sender: Any?) {
+		guard let feed = sender as? Feed else {
+			return
+		}
+		guard let mainWindowController else {
+			return
+		}
+		mainWindowController.showWindow(self)
+		mainWindowController.selectFeedInSidebar(feed)
+	}
+
+	@IBAction func showActivityWindow(_ sender: Any?) {
+		if activityWindowController == nil {
+			activityWindowController = CurrentActivityWindowController()
+		}
+		activityWindowController?.showWindow(self)
+	}
+
+	@IBAction func showActivityLog(_ sender: Any?) {
+		if activityLogWindowController == nil {
+			activityLogWindowController = ActivityLogWindowController()
+		}
+		activityLogWindowController?.showWindow(self)
+	}
+
+	@IBAction func refreshAll(_ sender: Any?) {
+		AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.present)
+	}
+
+	@IBAction func showAddFeedWindow(_ sender: Any?) {
+		let container = addFeedContainerFromSidebarSelection()
+		addFeed(nil, account: container?.account, folder: container as? Folder)
+	}
+
+	@IBAction func showAddFolderWindow(_ sender: Any?) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		showAddFolderSheetOnWindow(windowController.window!)
+	}
+
+	@IBAction func showSaveReadLaterWindow(_ sender: Any?) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		guard let hostWindow = windowController.window else {
+			return
+		}
+		let saveView = SaveReadLaterView { [weak self, weak hostWindow] in
+			if let hostWindow, let sheet = self?.readLaterSheetWindow {
+				hostWindow.endSheet(sheet)
+			}
+			self?.readLaterSheetWindow = nil
+		}
+		let hostingController = NSHostingController(rootView: saveView)
+		let sheetWindow = NSWindow(contentViewController: hostingController)
+		sheetWindow.styleMask = [.titled, .closable]
+		sheetWindow.title = NSLocalizedString("Save to Read Later", comment: "Save to Read Later window title")
+		readLaterSheetWindow = sheetWindow
+
+		hostWindow.beginSheet(sheetWindow) { [weak self] _ in
+			self?.readLaterSheetWindow = nil
+		}
+	}
+
+	@IBAction func importEmailFile(_ sender: Any?) {
+		let panel = NSOpenPanel()
+		var types: [UTType] = [.emailMessage]
+		if let eml = UTType(filenameExtension: "eml") {
+			types.insert(eml, at: 0)
+		}
+		panel.allowedContentTypes = types
+		panel.allowsMultipleSelection = true
+		panel.canChooseDirectories = false
+		panel.message = NSLocalizedString("Choose .eml newsletter files to import into Newsletters.", comment: "Import EML message")
+
+		guard panel.runModal() == .OK, !panel.urls.isEmpty else {
+			return
+		}
+		let urls = panel.urls
+		Task { @MainActor in
+			for url in urls {
+				do {
+					_ = try await ReadLaterManager.shared.importEMLFile(at: url)
+				} catch {
+					ErrorHandler.present(error)
+				}
+			}
+		}
+	}
+
+	private func installReadLaterMenuItems() {
+		guard let mainMenu = NSApp.mainMenu,
+			  let fileMenu = mainMenu.items.first(where: { $0.submenu?.items.contains(where: { $0.action == #selector(showAddFeedWindow(_:)) }) == true })?.submenu else {
+			return
+		}
+		if fileMenu.items.contains(where: { $0.action == #selector(showSaveReadLaterWindow(_:)) }) {
+			return
+		}
+		let insertIndex: Int
+		if let addFeedIndex = fileMenu.items.firstIndex(where: { $0.action == #selector(showAddFeedWindow(_:)) }) {
+			insertIndex = addFeedIndex + 1
+		} else {
+			insertIndex = 0
+		}
+
+		let saveLinkItem = NSMenuItem(
+			title: NSLocalizedString("Save Link to Read Later…", comment: "Menu item"),
+			action: #selector(showSaveReadLaterWindow(_:)),
+			keyEquivalent: "L"
+		)
+		saveLinkItem.keyEquivalentModifierMask = [.command, .shift]
+		saveLinkItem.target = self
+		fileMenu.insertItem(saveLinkItem, at: insertIndex)
+
+		let importEmailItem = NSMenuItem(
+			title: NSLocalizedString("Import Email (.eml)…", comment: "Menu item"),
+			action: #selector(importEmailFile(_:)),
+			keyEquivalent: ""
+		)
+		importEmailItem.target = self
+		fileMenu.insertItem(importEmailItem, at: insertIndex + 1)
+	}
+
+	@IBAction func showKeyboardShortcutsWindow(_ sender: Any?) {
+		if keyboardShortcutsWindowController == nil {
+
+			keyboardShortcutsWindowController = WebViewWindowController(title: NSLocalizedString("Keyboard Shortcuts", comment: "window title"))
+			let htmlFile = Bundle(for: type(of: self)).path(forResource: "KeyboardShortcuts", ofType: "html")!
+			keyboardShortcutsWindowController?.displayContents(of: htmlFile)
+
+			if let window = keyboardShortcutsWindowController?.window {
+				let point = NSPoint(x: 128, y: 64)
+				let size = NSSize(width: 620, height: 1100)
+				let minSize = NSSize(width: 400, height: 400)
+				window.setPointAndSizeAdjustingForScreen(point: point, size: size, minimumSize: minSize)
+			}
+
+		}
+
+		keyboardShortcutsWindowController!.showWindow(self)
+	}
+
+	@IBAction func toggleInspectorWindow(_ sender: Any?) {
+		if inspectorWindowController == nil {
+			inspectorWindowController = InspectorWindowController()
+		}
+
+		if inspectorWindowController!.isOpen {
+			inspectorWindowController!.window!.performClose(self)
+		} else {
+			inspectorWindowController!.objects = objectsForInspector()
+			inspectorWindowController!.showWindow(self)
+		}
+	}
+
+	@IBAction func importOPMLFromFile(_ sender: Any?) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		if windowController.isDisplayingSheet {
+			return
+		}
+
+		importOPMLController = ImportOPMLWindowController()
+		importOPMLController?.runSheetOnWindow(windowController.window!)
+	}
+
+	@IBAction func importNNW3FromFile(_ sender: Any?) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		if windowController.isDisplayingSheet {
+			return
+		}
+		NNW3ImportController.askUserToImportNNW3Subscriptions(window: windowController.window!)
+	}
+
+	@IBAction func exportOPML(_ sender: Any?) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		if windowController.isDisplayingSheet {
+			return
+		}
+
+		exportOPMLController = ExportOPMLWindowController()
+		exportOPMLController?.runSheetOnWindow(windowController.window!)
+	}
+
+	@IBAction func addAppNews(_ sender: Any?) {
+		if AccountManager.shared.anyAccountHasNetNewsWireNewsSubscription() {
+			return
+		}
+		addFeed(AccountManager.netNewsWireNewsURL, name: "NetNewsWire News")
+	}
+
+	@IBAction func openWebsite(_ sender: Any?) {
+		HelpURL.website.open()
+	}
+
+	@IBAction func openReleaseNotes(_ sender: Any?) {
+		HelpURL.releaseNotes.open()
+	}
+
+	@IBAction func openHowToSupport(_ sender: Any?) {
+		HelpURL.howToSupportNetNewsWire.open()
+	}
+
+	@IBAction func openTechnotes(_ sender: Any?) {
+		HelpURL.technotes.open()
+	}
+
+	@IBAction func openRepository(_ sender: Any?) {
+		HelpURL.githubRepo.open()
+	}
+
+	@IBAction func openBugTracker(_ sender: Any?) {
+		HelpURL.bugTracker.open()
+	}
+
+	@IBAction func openDiscourse(_ sender: Any?) {
+		HelpURL.discourse.open()
+	}
+
+	@IBAction func openThemesGallery(_ sender: Any?) {
+		HelpURL.themesGallery.open()
+	}
+
+	@IBAction func showHelp(_ sender: Any?) {
+		HelpURL.helpHome.open()
+	}
+
+	@IBAction func showPrivacyPolicy(_ sender: Any?) {
+		HelpURL.privacyPolicy.open()
+	}
+
+	@IBAction func gotoToday(_ sender: Any?) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		windowController.gotoToday(sender)
+	}
+
+	@IBAction func gotoAllUnread(_ sender: Any?) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		windowController.gotoAllUnread(sender)
+	}
+
+	@IBAction func gotoStarred(_ sender: Any?) {
+		let windowController = createAndShowMainWindowIfNecessary()
+		windowController.gotoStarred(sender)
+	}
+
+	@IBAction func showCustomAboutPanel(_ sender: Any?) {
+		if aboutWindowController == nil {
+			aboutWindowController = AboutWindowController(windowNibName: "AboutWindowController")
+			aboutWindowController?.window?.center()
+		}
+		aboutWindowController?.showWindow(nil)
+		aboutWindowController?.window?.makeKeyAndOrderFront(nil)
+	}
+
+	@IBAction func toggleColumnLayout(_ sender: Any?) {
+		AppDefaults.useColumnLayout.toggle()
+	}
+
+	@IBAction func toggleStatusBar(_ sender: Any?) {
+		AppDefaults.showStatusBar.toggle()
+	}
+
+	@IBAction func toggleStatusBarThemeMenu(_ sender: Any?) {
+		AppDefaults.showStatusBarThemeMenu.toggle()
+	}
+
+	@IBAction func checkForUpdates(_ sender: Any?) {
+		softwareUpdater?.checkForUpdates()
+	}
+}
+
+// MARK: - Debug Menu
+extension AppDelegate {
+
+	@IBAction func debugSearch(_ sender: Any?) {
+		AccountManager.shared.defaultAccount.debugRunSearch()
+	}
+
+	@IBAction func debugDropConditionalGetInfo(_ sender: Any?) {
+#if DEBUG
+		for account in AccountManager.shared.activeAccounts {
+			account.debugDropConditionalGetInfo()
+		}
+#endif
+	}
+
+	@IBAction func debugTestCrashReporterWindow(_ sender: Any?) {
+		#if DEBUG
+			crashReportWindowController = CrashReportWindowController(crashLogText: "This is a test crash log.")
+			crashReportWindowController!.testing = true
+			crashReportWindowController!.showWindow(self)
+		#endif
+	}
+
+	@IBAction func debugTestCrashReportSending(_ sender: Any?) {
+		CrashReporter.sendCrashLogText("This is a test. Hi, Brent.")
+	}
+
+	@IBAction func forceCrash(_ sender: Any?) {
+		fatalError("This is a deliberate crash.")
+	}
+
+	@IBAction func openApplicationSupportFolder(_ sender: Any?) {
+		guard let appSupport = Platform.dataSubfolder(forApplication: nil, folderName: "") else {
+			assertionFailure("Expected non-nil app support folder path")
+			return
+		}
+
+		NSWorkspace.shared.open(URL(fileURLWithPath: appSupport))
+	}
+
+	@IBAction func toggleWebInspectorEnabled(_ sender: Any?) {
+		let newValue = !AppDefaults.webInspectorEnabled
+		AppDefaults.webInspectorEnabled = newValue
+
+			// An attached inspector can display incorrectly on certain setups (like mine); default to displaying in a separate window,
+			// and reset the default to a separate window when the preference is toggled off and on again in case the inspector is
+			// accidentally reattached.
+		AppDefaults.webInspectorStartsAttached = false
+			NotificationCenter.default.post(name: .WebInspectorEnabledDidChange, object: newValue)
+	}
+
+	@IBAction func openImageCacheFolder(_ sender: Any?) {
+		NSWorkspace.shared.open(AppConfig.cacheFolder)
+	}
+
+	@IBAction func showCloudKitStats(_ sender: Any?) {
+		if cloudKitStatsWindowController == nil {
+			cloudKitStatsWindowController = CloudKitStatsWindowController()
+		}
+		cloudKitStatsWindowController?.showWindow(self)
+	}
+
+	@IBAction func showAccountStats(_ sender: Any?) {
+		if accountStatsWindowController == nil {
+			accountStatsWindowController = AccountStatsWindowController()
+		}
+		accountStatsWindowController?.showWindow(self)
+	}
+
+	@IBAction func showiCloudDriveMissingAlert(_ sender: Any?) {
+		// Manual testing for alert in AccountsAddCloudKitWindowController
+		// Check for:
+		// - Expected text
+		// - Button for opening Settings
+		// - Button works
+		mainWindowController?.presentError(AddCloudKitAccountError.iCloudDriveMissing)
+	}
+}
+
+@MainActor internal extension AppDelegate {
+
+	func fireOldTimers() {
+		// It’s possible there’s a refresh timer set to go off in the past.
+		// In that case, refresh now and update the timer.
+		refreshTimer?.fireOldTimer()
+		ArticleStatusSyncTimer.shared.fireOldTimer()
+	}
+
+	func objectsForInspector() -> [Any]? {
+		guard let window = NSApplication.shared.mainWindow, let windowController = window.windowController as? MainWindowController else {
+			return nil
+		}
+		return windowController.selectedObjectsInSidebar()
+	}
+
+	func saveState() {
+		guard !Platform.isRunningUnitTests else {
+			return
+		}
+
+		mainWindowController?.saveStateToUserDefaults()
+
+		inspectorWindowController?.saveState()
+		activityWindowController?.saveState()
+		activityLogWindowController?.saveState()
+		errorLogWindowController?.saveState()
+		accountStatsWindowController?.saveState()
+		dinosaurWindowController?.saveState()
+	}
+
+	@MainActor func updateColumnLayoutMenuItem() {
+		useColumnLayoutMenuItem?.state = AppDefaults.useColumnLayout ? .on : .off
+	}
+
+	@MainActor func updateStatusBarMenuItems() {
+		if AppDefaults.showStatusBar {
+			showStatusBarMenuItem?.title = NSLocalizedString("Hide Status Bar", comment: "Command")
+		} else {
+			showStatusBarMenuItem?.title = NSLocalizedString("Show Status Bar", comment: "Command")
+		}
+		if AppDefaults.showStatusBarThemeMenu {
+			showStatusBarThemeMenuMenuItem?.title = NSLocalizedString("Hide Theme Menu in Status Bar", comment: "Command")
+		} else {
+			showStatusBarThemeMenuMenuItem?.title = NSLocalizedString("Show Theme Menu in Status Bar", comment: "Command")
+		}
+	}
+
+	func importTheme(url: URL) {
+		guard let window = mainWindowController?.window else { return }
+
+		do {
+			let theme = try ArticleTheme(url: url, isAppTheme: false)
+			let alert = NSAlert()
+			alert.alertStyle = .informational
+
+			let localizedMessageText = NSLocalizedString("Install theme “%@” by %@?", comment: "Theme message text")
+			alert.messageText = NSString.localizedStringWithFormat(localizedMessageText as NSString, theme.name, theme.creatorName) as String
+
+			var attributes = [NSAttributedString.Key: Any]()
+			attributes[.font] = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+			attributes[.foregroundColor] = NSColor.textColor
+
+			let titleParagraphStyle = NSMutableParagraphStyle()
+			titleParagraphStyle.alignment = .center
+			attributes[.paragraphStyle] = titleParagraphStyle
+
+			let websiteText = NSMutableAttributedString()
+			websiteText.append(NSAttributedString(string: NSLocalizedString("Author‘s website:", comment: "Author's Website"), attributes: attributes))
+
+			websiteText.append(NSAttributedString(string: "\n"))
+
+			if let homePageURL = URL(string: theme.creatorHomePage), homePageURL.isHTTPOrHTTPSURL() {
+				attributes[.link] = theme.creatorHomePage
+			}
+			websiteText.append(NSAttributedString(string: theme.creatorHomePage, attributes: attributes))
+
+			let textViewWidth: CGFloat
+			textViewWidth = 200
+
+			let textView = NSTextView(frame: CGRect(x: 0, y: 0, width: textViewWidth, height: 15))
+			textView.isEditable = false
+			textView.drawsBackground = false
+			textView.textStorage?.setAttributedString(websiteText)
+			alert.accessoryView = textView
+
+			alert.addButton(withTitle: NSLocalizedString("Install Theme", comment: "Install Theme"))
+			alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "Cancel button"))
+
+			func importTheme() {
+				do {
+					try ArticleThemesManager.shared.importTheme(filename: url.path)
+					confirmImportSuccess(themeName: theme.name)
+				} catch {
+					NSApplication.shared.presentError(error)
+				}
+			}
+
+			alert.beginSheetModal(for: window) { result in
+				if result == NSApplication.ModalResponse.alertFirstButtonReturn {
+
+					if ArticleThemesManager.shared.themeExists(filename: url.path) {
+						let alert = NSAlert()
+						alert.alertStyle = .warning
+
+						let localizedMessageText = NSLocalizedString("The theme “%@” already exists. Overwrite it?", comment: "Overwrite theme")
+						alert.messageText = NSString.localizedStringWithFormat(localizedMessageText as NSString, theme.name) as String
+
+						alert.addButton(withTitle: NSLocalizedString("Overwrite", comment: "Overwrite"))
+						alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "Cancel button"))
+
+						alert.beginSheetModal(for: window) { result in
+							if result == NSApplication.ModalResponse.alertFirstButtonReturn {
+								importTheme()
+							}
+						}
+					} else {
+						importTheme()
+					}
+				}
+			}
+		} catch {
+			NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error, "path": url.path])
+		}
+	}
+
+	func confirmImportSuccess(themeName: String) {
+		guard let window = mainWindowController?.window else { return }
+
+		let alert = NSAlert()
+		alert.alertStyle = .informational
+		alert.messageText = NSLocalizedString("Theme installed", comment: "Theme installed")
+
+		let localizedInformativeText = NSLocalizedString("The theme “%@” has been installed.", comment: "Theme installed")
+		alert.informativeText = NSString.localizedStringWithFormat(localizedInformativeText as NSString, themeName) as String
+
+		alert.addButton(withTitle: NSLocalizedString("OK", comment: "OK button"))
+
+		alert.beginSheetModal(for: window)
+	}
+
+	@objc func themeImportError(_ note: Notification) {
+		guard let userInfo = note.userInfo,
+			  let error = userInfo["error"] as? Error else {
+				  return
+			  }
+		themeImportPath = userInfo["path"] as? String
+		let informativeText = ArticleThemesManager.importErrorMessage(for: error)
+
+		DispatchQueue.main.async {
+			let alert = NSAlert()
+			alert.alertStyle = .warning
+			alert.messageText = NSLocalizedString("Theme Error", comment: "Theme download error")
+			alert.informativeText = informativeText
+			alert.addButton(withTitle: NSLocalizedString("Open Theme Folder", comment: "Open Theme Folder"))
+			alert.addButton(withTitle: NSLocalizedString("OK", comment: "OK button"))
+
+			let button = alert.buttons.first
+			button?.target = self
+			button?.action = #selector(self.openThemesFolder(_:))
+			alert.buttons[0].keyEquivalent = "\033"
+			alert.buttons[1].keyEquivalent = "\r"
+			alert.runModal()
+		}
+	}
+
+	@objc func openThemesFolder(_ sender: Any) {
+		if themeImportPath == nil {
+			let url = URL(fileURLWithPath: ArticleThemesManager.shared.folderPath)
+			NSWorkspace.shared.open(url)
+		} else {
+			let url = URL(fileURLWithPath: themeImportPath!)
+			NSWorkspace.shared.open(url.deletingLastPathComponent())
+		}
+	}
+
+}
+
+/*
+    the ScriptingAppDelegate protocol exposes a narrow set of accessors with
+    internal visibility which are very similar to some private vars.
+
+    These would be unnecessary if the similar accessors were marked internal rather than private,
+    but for now, we'll keep the stratification of visibility
+*/
+extension AppDelegate: ScriptingAppDelegate {
+    var scriptingMainWindowController: ScriptingMainWindowController? {
+        mainWindowController
+    }
+
+    var scriptingCurrentArticle: Article? {
+        scriptingMainWindowController?.scriptingCurrentArticle
+    }
+
+    var scriptingSelectedArticles: [Article] {
+        scriptingMainWindowController?.scriptingSelectedArticles ?? []
+    }
+
+    var scriptingSelectedFeeds: [Feed] {
+        scriptingMainWindowController?.scriptingSelectedFeeds ?? []
+    }
+}
+
+extension AppDelegate: NSWindowRestoration {
+
+	@objc static func restoreWindow(withIdentifier identifier: NSUserInterfaceItemIdentifier, state: NSCoder, completionHandler: @escaping (NSWindow?, Error?) -> Void) {
+		var mainWindow: NSWindow?
+		if identifier.rawValue == WindowRestorationIdentifiers.mainWindow {
+			mainWindow = appDelegate.createAndShowMainWindow().window
+		}
+		completionHandler(mainWindow, nil)
+	}
+}
+
+// Handle Notification Actions
+
+private extension AppDelegate {
+
+	func applyUserInterfaceColorPalette() {
+		switch AppDefaults.userInterfaceColorPalette {
+		case .automatic:
+			NSApp.appearance = nil
+		case .light:
+			NSApp.appearance = NSAppearance(named: .aqua)
+		case .dark:
+			NSApp.appearance = NSAppearance(named: .darkAqua)
+		}
+	}
+
+	func handleMarkAsRead(userInfo: [AnyHashable: Any]) {
+		handleStatusNotification(userInfo: userInfo, statusKey: .read)
+	}
+
+	func handleMarkAsStarred(userInfo: [AnyHashable: Any]) {
+		handleStatusNotification(userInfo: userInfo, statusKey: .starred)
+	}
+
+	private func handleStatusNotification(userInfo: [AnyHashable: Any], statusKey: ArticleStatus.Key) {
+		Task { @MainActor in
+			guard let articlePathUserInfo = userInfo[UserInfoKey.articlePath] as? [AnyHashable: Any],
+				  let accountID = articlePathUserInfo[ArticlePathKey.accountID] as? String,
+				  let articleID = articlePathUserInfo[ArticlePathKey.articleID] as? String else {
+				assertionFailure("Expected valid articlePathUserInfo from userInfo \(userInfo)")
+				Self.logger.error("No valid articlePathUserInfo from userInfo \(userInfo) in status notification")
+				return
+			}
+
+			guard let account = AccountManager.shared.existingAccount(accountID: accountID) else {
+				assertionFailure("Expected account with \(accountID)")
+				Self.logger.error("No account with accountID \(accountID) found from status notification")
+				return
+			}
+
+			try? await account.markArticles(articleIDs: [articleID], statusKey: statusKey, flag: true)
+		}
+	}
+}

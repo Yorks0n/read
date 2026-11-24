@@ -1,0 +1,11 @@
+// Copy this file to xcconfig/PersonalSettings.xcconfig and fill in your own values.
+// xcconfig/PersonalSettings.xcconfig is git-ignored and will not be committed.
+
+CODE_SIGN_IDENTITY[sdk=macosx*] = Apple Development
+CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Development
+CODE_SIGN_IDENTITY[sdk=iphonesimulator*] = Apple Development
+DEVELOPMENT_TEAM = <Your Apple Development Team ID>
+CODE_SIGN_STYLE = Automatic
+ORGANIZATION_IDENTIFIER = <Your Domain Name Reversed, e.g. com.example>
+DEVELOPER_ENTITLEMENTS = -personal
+PROVISIONING_PROFILE_SPECIFIER =

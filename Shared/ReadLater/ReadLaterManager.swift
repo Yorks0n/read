@@ -1,0 +1,236 @@
+//
+//  ReadLaterManager.swift
+//  NetNewsWire
+//
+
+import Foundation
+import os
+import Account
+import Articles
+import RSParser
+import WebExtractor
+import EmailImporter
+
+enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable, Sendable {
+	case automatic
+	case fastHTMLOnly
+	case webViewOnly
+
+	var id: String { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .automatic:
+			return NSLocalizedString("Automatic (Recommended)", comment: "Automatic extraction")
+		case .fastHTMLOnly:
+			return NSLocalizedString("Fast HTML Only", comment: "Fast HTML extraction")
+		case .webViewOnly:
+			return NSLocalizedString("Full Web Render (SPA)", comment: "WebView extraction")
+		}
+	}
+
+	var policy: WebExtractionPolicy {
+		switch self {
+		case .automatic: return .automatic
+		case .fastHTMLOnly: return .fastHTMLOnly
+		case .webViewOnly: return .webViewOnly
+		}
+	}
+}
+
+/// Coordinates saving web links (Read Later) and local `.eml` files into NetNewsWire accounts,
+/// automatically syncing them via CloudKit when an iCloud account is active.
+@MainActor final class ReadLaterManager {
+
+	static let shared = ReadLaterManager()
+
+	private static let logger = Logger(subsystem: Logger.nnwSubsystem, category: "ReadLaterManager")
+	private static let preferredTargetAccountIDKey = "nnw.readLater.preferredTargetAccountID"
+	private static let defaultExtractionModeKey = "nnw.readLater.defaultExtractionMode"
+	private static let autoFillClipboardURLKey = "nnw.readLater.autoFillClipboardURL"
+
+	private let webExtractor = WebArticleExtractor()
+	private let emailService = IMAPNewsletterSyncService()
+
+	private init() {}
+
+	func start() {
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(ubiquitousStoreDidChange(_:)),
+			name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+			object: NSUbiquitousKeyValueStore.default
+		)
+
+		ExtensionFeedAddRequestFile.readLaterRequestHandler = { [weak self] url, title, htmlSnapshot, account in
+			guard let self else {
+				return
+			}
+			Task { @MainActor in
+				do {
+					_ = try await self.saveLink(
+						url: url,
+						customTitle: title,
+						htmlSnapshot: htmlSnapshot,
+						account: account
+					)
+				} catch {
+					Self.logger.error("ReadLaterManager: failed saving shared Read Later link: \(error.localizedDescription)")
+				}
+			}
+		}
+	}
+
+	// MARK: - Preferences
+
+	/// Optional accountID selected by the user for saving Read Later & Newsletters.
+	/// `nil` or empty means Automatic (prefer active iCloud account, else default local account).
+	var preferredTargetAccountID: String? {
+		get {
+			let raw = UserDefaults.standard.string(forKey: Self.preferredTargetAccountIDKey)
+			if let raw, !raw.isEmpty {
+				return raw
+			}
+			return nil
+		}
+		set {
+			if let newValue, !newValue.isEmpty {
+				UserDefaults.standard.set(newValue, forKey: Self.preferredTargetAccountIDKey)
+			} else {
+				UserDefaults.standard.removeObject(forKey: Self.preferredTargetAccountIDKey)
+			}
+		}
+	}
+
+	/// Default extraction mode used by Save to Read Later, Share Extension, and Shortcuts.
+	var defaultExtractionPreference: ReadLaterExtractionPreference {
+		get {
+			if let raw = UserDefaults.standard.string(forKey: Self.defaultExtractionModeKey),
+			   let pref = ReadLaterExtractionPreference(rawValue: raw) {
+				return pref
+			}
+			if let kvsRaw = NSUbiquitousKeyValueStore.default.string(forKey: Self.defaultExtractionModeKey),
+			   let pref = ReadLaterExtractionPreference(rawValue: kvsRaw) {
+				UserDefaults.standard.set(pref.rawValue, forKey: Self.defaultExtractionModeKey)
+				return pref
+			}
+			return .automatic
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Self.defaultExtractionModeKey)
+			NSUbiquitousKeyValueStore.default.set(newValue.rawValue, forKey: Self.defaultExtractionModeKey)
+		}
+	}
+
+	/// Whether opening "Save to Read Later" pre-fills a URL currently on the clipboard.
+	var autoFillClipboardURL: Bool {
+		get {
+			if UserDefaults.standard.object(forKey: Self.autoFillClipboardURLKey) != nil {
+				return UserDefaults.standard.bool(forKey: Self.autoFillClipboardURLKey)
+			}
+			return true
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Self.autoFillClipboardURLKey)
+		}
+	}
+
+	/// Accounts capable of hosting Read Later and Newsletters synthetic feeds.
+	var eligibleAccounts: [Account] {
+		AccountManager.shared.sortedActiveAccounts.filter { $0.type == .cloudKit || $0.type == .onMyMac }
+	}
+
+	/// Respects `preferredTargetAccountID` if active; otherwise prefers the active iCloud account
+	/// so saved items sync across macOS and iOS, falling back to the local account.
+	var defaultTargetAccount: Account? {
+		if let preferredID = preferredTargetAccountID,
+		   let preferred = AccountManager.shared.existingAccount(accountID: preferredID),
+		   preferred.isActive,
+		   preferred.type == .cloudKit || preferred.type == .onMyMac {
+			return preferred
+		}
+		if let iCloudAccount = AccountManager.shared.iCloudAccount, iCloudAccount.isActive {
+			return iCloudAccount
+		}
+		return AccountManager.shared.defaultAccount
+	}
+
+	@discardableResult
+	func saveLink(
+		url: URL,
+		customTitle: String? = nil,
+		htmlSnapshot: String? = nil,
+		policy: WebExtractionPolicy? = nil,
+		account: Account? = nil
+	) async throws -> Feed {
+		guard let targetAccount = account ?? defaultTargetAccount else {
+			throw AccountError.invalidParameter
+		}
+
+		let effectivePolicy = policy ?? defaultExtractionPreference.policy
+		Self.logger.info("ReadLaterManager: extracting link \(url.absoluteString, privacy: .public)")
+
+		let extracted: ExtractedWebArticle
+		if let htmlSnapshot, !htmlSnapshot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+		   let snapshotArticle = try? webExtractor.extractFromHTML(htmlSnapshot, url: url),
+		   snapshotArticle.plainText.count >= 160 {
+			extracted = snapshotArticle
+		} else {
+			extracted = try await webExtractor.extract(url: url, policy: effectivePolicy)
+		}
+
+		let resolvedTitle: String
+		if let customTitle = customTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !customTitle.isEmpty {
+			resolvedTitle = customTitle
+		} else {
+			resolvedTitle = extracted.title
+		}
+
+		let finalArticle = ExtractedWebArticle(
+			canonicalURL: extracted.canonicalURL,
+			sourceURL: extracted.sourceURL,
+			title: resolvedTitle,
+			author: extracted.author,
+			siteName: extracted.siteName,
+			datePublished: extracted.datePublished,
+			dateModified: extracted.dateModified,
+			summary: extracted.summary,
+			leadImageURL: extracted.leadImageURL,
+			contentHTML: extracted.contentHTML,
+			plainText: extracted.plainText,
+			language: extracted.language
+		)
+
+		let parsedItem = finalArticle.toParsedItem(feedURL: SyntheticFeedIdentifier.defaultReadLaterFeedURL)
+		let feed = try await targetAccount.ensureReadLaterFeed()
+		_ = try await targetAccount.saveSyntheticItems(
+			Set([parsedItem]),
+			toFeedURL: SyntheticFeedIdentifier.defaultReadLaterFeedURL,
+			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later feed name")
+		)
+
+		Self.logger.info("ReadLaterManager: saved link '\(resolvedTitle, privacy: .public)' to account \(targetAccount.nameForDisplay, privacy: .public)")
+		return feed
+	}
+
+	@discardableResult
+	func importEMLFile(at fileURL: URL, account: Account? = nil) async throws -> Feed {
+		guard let targetAccount = account ?? defaultTargetAccount else {
+			throw AccountError.invalidParameter
+		}
+		let parsedItem = try emailService.importEMLFile(at: fileURL, feedURL: SyntheticFeedIdentifier.defaultNewsletterFeedURL)
+		let feed = try await targetAccount.ensureNewsletterFeed()
+		_ = try await targetAccount.saveSyntheticItems(
+			Set([parsedItem]),
+			toFeedURL: SyntheticFeedIdentifier.defaultNewsletterFeedURL,
+			defaultFeedName: NSLocalizedString("Newsletters", comment: "Newsletters feed name")
+		)
+		return feed
+	}
+
+	@objc private func ubiquitousStoreDidChange(_ notification: Notification) {
+		if let kvsRaw = NSUbiquitousKeyValueStore.default.string(forKey: Self.defaultExtractionModeKey) {
+			UserDefaults.standard.set(kvsRaw, forKey: Self.defaultExtractionModeKey)
+		}
+	}
+}
