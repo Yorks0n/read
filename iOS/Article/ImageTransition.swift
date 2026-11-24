@@ -11,7 +11,9 @@ import UIKit
 final class ImageTransition: NSObject, UIViewControllerAnimatedTransitioning {
 
 	private weak var webViewController: WebViewController?
-	private let duration = 0.4
+	private var duration: TimeInterval {
+		Motion.duration(Motion.spatial, reducedFallback: Motion.micro)
+	}
 	var presenting = true
 	var originFrame: CGRect!
 	var maskFrame: CGRect!
@@ -56,7 +58,7 @@ final class ImageTransition: NSObject, UIViewControllerAnimatedTransitioning {
 		UIView.animate(
 			withDuration: duration,
 			delay: 0.0,
-			usingSpringWithDamping: 0.8,
+			usingSpringWithDamping: Motion.reduceMotion ? 1.0 : 0.86,
 			initialSpringVelocity: 0.2,
 			animations: {
 				if let imageController = self.imageViewController(forKey: .to, in: transitionContext) {
@@ -108,7 +110,7 @@ final class ImageTransition: NSObject, UIViewControllerAnimatedTransitioning {
 		UIView.animate(
 			withDuration: duration,
 			delay: 0.0,
-			usingSpringWithDamping: 0.8,
+			usingSpringWithDamping: Motion.reduceMotion ? 1.0 : 0.86,
 			initialSpringVelocity: 0.2,
 			animations: {
 				imageView.frame = self.originFrame

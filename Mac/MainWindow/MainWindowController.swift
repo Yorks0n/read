@@ -43,8 +43,12 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 
 	private static let detailViewMinimumWidth = 384
 	private static let detailViewMinimumHeight: CGFloat = 200
+	private static let timelineMinimumWidth: CGFloat = 220
 	private static let timelineMinimumHeight: CGFloat = 120
 	private static let sidebarMinimumWidth: CGFloat = 96
+	// Traffic lights + toggle sidebar button + macOS title/subtitle reservation + margins.
+	private static let collapsedSidebarToolbarBaseWidth: CGFloat = 288
+	private static let toolbarItemApproximateWidth: CGFloat = 44
 	// Used for the timeline when column layout has no saved height.
 	private static let defaultColumnLayoutTimelineHeightFraction: CGFloat = 0.4
 	private static let sidebarHoldingPriority: Float = 260
@@ -53,6 +57,10 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 	private var splitViewController: NSSplitViewController?
 	// Column layout only: the vertical split holding the timeline above the article view.
 	private var contentSplitViewController: NSSplitViewController?
+	private var sidebarCollapseObservation: NSKeyValueObservation?
+	private var lastExpandedTimelineWidth: CGFloat?
+	private var timelineWidthBeforeSidebarCollapse: CGFloat?
+	private var isUpdatingTimelineMinimumThickness = false
 	private var timelineLayout = AppDefaults.timelineLayout
 	// Geometry for the layout that isn’t showing, so a round trip through the other layout keeps it.
 	private var rememberedStandardLayoutWidths = [Int]()
@@ -498,6 +506,20 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 
 	@IBAction func toggleStarred(_ sender: Any?) {
 		currentTimelineViewController?.toggleStarredStatusForSelectedArticles()
+		if !Motion.reduceMotion, let button = sender as? NSButton {
+			button.wantsLayer = true
+			if let layer = button.layer {
+				let animation = CAKeyframeAnimation(keyPath: "transform.scale")
+				animation.values = [1.0, 0.86, 1.12, 1.0]
+				animation.keyTimes = [0.0, 0.25, 0.65, 1.0]
+				animation.duration = Motion.standard
+				animation.timingFunction = Motion.easeOut
+				let bounds = layer.bounds
+				layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+				layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+				layer.add(animation, forKey: "nnw.star.pop")
+			}
+		}
 	}
 
 	@IBAction func toggleArticleExtractor(_ sender: Any?) {
@@ -519,6 +541,7 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 			articleExtractor?.cancel()
 			articleExtractor = nil
 			isShowingExtractedArticle = false
+			detailViewController?.setExtracting(false)
 			detailViewController?.setState(DetailState.article(article, nil), mode: timelineSourceMode)
 			return
 		}
@@ -746,17 +769,17 @@ extension MainWindowController: TimelineContainerViewControllerDelegate {
 		articleExtractor?.cancel()
 		articleExtractor = nil
 		isShowingExtractedArticle = false
+		detailViewController?.setExtracting(false)
 		makeToolbarValidate()
 
 		let detailState: DetailState
 		if let articles = articles {
 			if articles.count == 1 {
 				activityManager.reading(feed: nil, article: articles.first)
+				detailState = .article(articles.first!, restoreArticleWindowScrollY)
 				if articles.first?.feed?.readerViewAlwaysEnabled == true {
-					detailState = .loading
 					startArticleExtractorForCurrentLink()
 				} else {
-					detailState = .article(articles.first!, restoreArticleWindowScrollY)
 					restoreArticleWindowScrollY = nil
 				}
 			} else {
@@ -852,10 +875,12 @@ extension MainWindowController: NSSearchFieldDelegate {
 extension MainWindowController: ArticleExtractorDelegate {
 
 	func articleExtractionDidFail(with: Error) {
+		detailViewController?.setExtracting(false)
 		makeToolbarValidate()
 	}
 
 	func articleExtractionDidComplete(extractedArticle: ExtractedArticle) {
+		detailViewController?.setExtracting(false)
 		if let article = oneSelectedArticle, articleExtractor?.state != .cancelled {
 			isShowingExtractedArticle = true
 			let detailState = DetailState.extracted(article, extractedArticle, restoreArticleWindowScrollY)
@@ -1116,6 +1141,10 @@ extension MainWindowController: NSToolbarDelegate {
 			searchItem.searchField.action = #selector(runSearch(_:))
 			currentSearchField = searchItem.searchField
 		}
+
+		DispatchQueue.main.async { [weak self] in
+			self?.updateTimelineMinimumThicknessForToolbar()
+		}
 	}
 
 	func toolbarDidRemoveItem(_ notification: Notification) {
@@ -1128,6 +1157,10 @@ extension MainWindowController: NSToolbarDelegate {
 			searchItem.searchField.target = nil
 			searchItem.searchField.action = nil
 			currentSearchField = nil
+		}
+
+		DispatchQueue.main.async { [weak self] in
+			self?.updateTimelineMinimumThicknessForToolbar()
 		}
 	}
 }
@@ -1216,6 +1249,8 @@ private extension MainWindowController {
 	}
 
 	func detachSplitViewControllers() {
+		sidebarCollapseObservation?.invalidate()
+		sidebarCollapseObservation = nil
 		// NSSplitViewItem requires a parentless view controller, so remove the panes from the old split views first.
 		if let contentSplitViewController {
 			for item in contentSplitViewController.splitViewItems.reversed() {
@@ -1239,6 +1274,7 @@ private extension MainWindowController {
 
 		let timelineItem = NSSplitViewItem(contentListWithViewController: timeline)
 		timelineItem.holdingPriority = NSLayoutConstraint.Priority(Self.timelineHoldingPriority)
+		timelineItem.minimumThickness = Self.timelineMinimumWidth
 		if #available(macOS 26.0, *) {
 			timelineItem.automaticallyAdjustsSafeAreaInsets = true
 		}
@@ -1315,6 +1351,13 @@ private extension MainWindowController {
 
 	var sidebarSplitViewItem: NSSplitViewItem? {
 		splitViewController?.splitViewItems.first
+	}
+
+	var timelineSplitViewItem: NSSplitViewItem? {
+		guard timelineLayout == .standard, let items = splitViewController?.splitViewItems, items.count >= 3 else {
+			return nil
+		}
+		return items[1]
 	}
 
 	var selectedArticles: [Article]? {
@@ -1788,6 +1831,7 @@ private extension MainWindowController {
 		if let link = currentLink, let extractor = ArticleExtractor(link, delegate: self) {
 			extractor.process()
 			articleExtractor = extractor
+			detailViewController?.setExtracting(true)
 		}
 	}
 
@@ -1898,17 +1942,155 @@ private extension MainWindowController {
 		mainWindowContentViewController.statusBarView.link = mouseoverLink ?? currentLink
 	}
 
-	/// Tracks the sidebar divider in the status bar. Call after the split view controller is replaced.
+	/// Tracks the sidebar divider in the status bar and keeps the toolbar separator aligned when the sidebar collapses.
+	/// Call after the split view controller is replaced.
 	func observeSplitViewForStatusBar() {
 		NotificationCenter.default.removeObserver(self, name: NSSplitView.didResizeSubviewsNotification, object: nil)
 		if let splitView = splitViewController?.splitView {
 			NotificationCenter.default.addObserver(self, selector: #selector(handleSplitViewDidResizeSubviews(_:)), name: NSSplitView.didResizeSubviewsNotification, object: splitView)
 		}
+		sidebarCollapseObservation?.invalidate()
+		sidebarCollapseObservation = sidebarSplitViewItem?.observe(\.isCollapsed, options: [.old, .new]) { [weak self] _, change in
+			guard change.oldValue != change.newValue else {
+				return
+			}
+			Task { @MainActor [weak self] in
+				self?.updateTimelineMinimumThicknessForToolbar(didToggleSidebarCollapse: true)
+			}
+		}
+		updateTimelineMinimumThicknessForToolbar()
 		updateStatusBarSidebarDivider()
 	}
 
 	@objc func handleSplitViewDidResizeSubviews(_ notification: Notification) {
+		updateTimelineMinimumThicknessForToolbar()
 		updateStatusBarSidebarDivider()
+	}
+
+	func timelineToolbarItemCount() -> Int {
+		guard let items = window?.toolbar?.items else {
+			return 2
+		}
+		guard let timelineSeparatorIndex = items.firstIndex(where: { $0.itemIdentifier == .timelineTrackingSeparator }) else {
+			return 0
+		}
+		let startIndex: Int
+		if let sidebarSeparatorIndex = items.firstIndex(where: { $0.itemIdentifier == .sidebarTrackingSeparator }), sidebarSeparatorIndex < timelineSeparatorIndex {
+			startIndex = sidebarSeparatorIndex + 1
+		} else {
+			startIndex = 0
+		}
+		let spaceIdentifiers: Set<NSToolbarItem.Identifier> = [.space, .flexibleSpace, .toggleSidebar]
+		return items[startIndex..<timelineSeparatorIndex].filter { !$0.isHidden && !spaceIdentifiers.contains($0.itemIdentifier) }.count
+	}
+
+	func requiredTimelineMinimumWidthForToolbar(isSidebarCollapsed: Bool) -> CGFloat {
+		let itemCount = timelineToolbarItemCount()
+		let itemsWidth = CGFloat(itemCount) * Self.toolbarItemApproximateWidth
+		if isSidebarCollapsed {
+			return Self.collapsedSidebarToolbarBaseWidth + itemsWidth
+		}
+		return max(Self.timelineMinimumWidth, 140 + itemsWidth)
+	}
+
+	/// Ensures the timeline pane is wide enough for its toolbar section so `timelineTrackingSeparator`
+	/// stays aligned with the split view divider — especially when the sidebar collapses and the
+	/// traffic lights + toggle-sidebar button move into the timeline's titlebar area.
+	func updateTimelineMinimumThicknessForToolbar(didToggleSidebarCollapse: Bool = false) {
+		guard timelineLayout == .standard,
+			  !isUpdatingTimelineMinimumThickness,
+			  let splitView = splitViewController?.splitView,
+			  let sidebarItem = sidebarSplitViewItem,
+			  let timelineItem = timelineSplitViewItem,
+			  splitView.arrangedSubviews.count == 3 else {
+			return
+		}
+
+		isUpdatingTimelineMinimumThickness = true
+		defer {
+			isUpdatingTimelineMinimumThickness = false
+		}
+
+		let isCollapsed = sidebarItem.isCollapsed
+		let dividerThickness = splitView.dividerThickness
+		let sidebarWidth = isCollapsed ? 0.0 : splitView.arrangedSubviews[0].frame.width
+		let detailMinX = splitView.arrangedSubviews[2].frame.minX
+		let visibleTimelineWidth = isCollapsed
+			? (detailMinX - dividerThickness)
+			: (detailMinX - sidebarWidth - dividerThickness * 2)
+
+		if !isCollapsed && !didToggleSidebarCollapse && visibleTimelineWidth > 0 {
+			lastExpandedTimelineWidth = visibleTimelineWidth
+		}
+
+		let desiredMin = requiredTimelineMinimumWidthForToolbar(isSidebarCollapsed: isCollapsed)
+		let availableWidth = splitView.bounds.width
+		let maxAllowed: CGFloat
+		if availableWidth > 0 {
+			let reservedOutsideTimeline = CGFloat(Self.detailViewMinimumWidth) + dividerThickness + (isCollapsed ? 0 : (sidebarWidth + dividerThickness))
+			maxAllowed = max(Self.timelineMinimumWidth, availableWidth - reservedOutsideTimeline)
+		} else {
+			maxAllowed = desiredMin
+		}
+		let targetMinimumThickness = min(desiredMin, maxAllowed)
+
+		if didToggleSidebarCollapse {
+			if isCollapsed {
+				if let expandedWidth = lastExpandedTimelineWidth, expandedWidth < targetMinimumThickness {
+					timelineWidthBeforeSidebarCollapse = expandedWidth
+				} else {
+					timelineWidthBeforeSidebarCollapse = nil
+				}
+				timelineItem.minimumThickness = targetMinimumThickness
+				DispatchQueue.main.async { [weak self] in
+					self?.alignCollapsedTimelineDividerIfNeeded()
+				}
+			} else {
+				timelineItem.minimumThickness = targetMinimumThickness
+				if let savedWidth = timelineWidthBeforeSidebarCollapse {
+					timelineWidthBeforeSidebarCollapse = nil
+					DispatchQueue.main.async { [weak self] in
+						self?.restoreExpandedTimelineWidthIfNeeded(savedWidth)
+					}
+				}
+			}
+		} else {
+			if timelineItem.minimumThickness != targetMinimumThickness {
+				timelineItem.minimumThickness = targetMinimumThickness
+			}
+			if isCollapsed && availableWidth > 0 && visibleTimelineWidth > 0 && visibleTimelineWidth < targetMinimumThickness - 1 {
+				splitView.setPosition(targetMinimumThickness, ofDividerAt: 1)
+			}
+		}
+	}
+
+	func alignCollapsedTimelineDividerIfNeeded() {
+		guard timelineLayout == .standard,
+			  let splitView = splitViewController?.splitView,
+			  let sidebarItem = sidebarSplitViewItem,
+			  sidebarItem.isCollapsed,
+			  let timelineItem = timelineSplitViewItem,
+			  splitView.arrangedSubviews.count == 3 else {
+			return
+		}
+		let target = timelineItem.minimumThickness
+		let currentDividerPosition = splitView.arrangedSubviews[2].frame.minX - splitView.dividerThickness
+		if splitView.bounds.width > 0 && currentDividerPosition < target - 1 {
+			splitView.setPosition(target, ofDividerAt: 1)
+		}
+	}
+
+	func restoreExpandedTimelineWidthIfNeeded(_ savedWidth: CGFloat) {
+		guard timelineLayout == .standard,
+			  let splitView = splitViewController?.splitView,
+			  let sidebarItem = sidebarSplitViewItem,
+			  !sidebarItem.isCollapsed,
+			  splitView.arrangedSubviews.count == 3 else {
+			return
+		}
+		let sidebarWidth = splitView.arrangedSubviews[0].frame.width
+		let targetWidth = max(savedWidth, timelineSplitViewItem?.minimumThickness ?? Self.timelineMinimumWidth)
+		splitView.setPosition(sidebarWidth + splitView.dividerThickness + targetWidth, ofDividerAt: 1)
 	}
 
 	func updateStatusBarSidebarDivider() {

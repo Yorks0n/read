@@ -73,6 +73,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 				unreadCount = 0
 
 				selectionDidChange(nil)
+				isReplacingFeedSelection = true
 				if showsSearchResults {
 					fetchAndReplaceArticlesAsync()
 				} else {
@@ -147,7 +148,13 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 			articleRowMap = [String: [Int]]()
 			removeRowHeightsForMissingArticles()
-			tableView.reloadData()
+			let shouldReplaceWholeFeed = isReplacingFeedSelection
+			isReplacingFeedSelection = false
+			if !shouldReplaceWholeFeed, applyAnimatedDiffIfEligible(from: oldValue, to: articles) {
+				// Applied incremental row updates smoothly.
+			} else {
+				tableView.reloadData()
+			}
 			if showIcons {
 				IconImageCache.shared.prefetchImagesForArticles(articles)
 			}
@@ -165,6 +172,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	var undoableCommands = [UndoableCommand]()
 
 	private var fetchSerialNumber = 0
+	private var isReplacingFeedSelection = true
 	private let fetchRequestQueue = FetchRequestQueue()
 	private var exceptionArticleFetcher: ArticleFetcher?
 	private var articleRowMap = [String: [Int]]() // articleID: rowIndex
@@ -771,7 +779,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		guard let articleIDs = note.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String> else {
 			return
 		}
-		reloadVisibleCells(for: articleIDs)
+		reloadVisibleCells(for: articleIDs, animated: articleIDs.count <= 20)
 		updateUnreadCount()
 	}
 
@@ -992,21 +1000,72 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		reloadVisibleCells(for: articles.articleIDs())
 	}
 
-	private func reloadVisibleCells(for articleIDs: Set<String>) {
+	private func reloadVisibleCells(for articleIDs: Set<String>, animated: Bool = false) {
 		if articleIDs.isEmpty {
 			return
 		}
 		let indexes = indexesForArticleIDs(articleIDs)
-		reloadVisibleCells(for: indexes)
+		reloadVisibleCells(for: indexes, animated: animated)
 	}
 
-	private func reloadVisibleCells(for indexes: IndexSet) {
+	private func reloadVisibleCells(for indexes: IndexSet, animated: Bool = false) {
 		let indexesToReload = tableView.indexesOfAvailableRowsPassingTest { (row) -> Bool in
 			return indexes.contains(row)
 		}
 		if let indexesToReload = indexesToReload {
+			if animated && !Motion.reduceMotion {
+				for row in indexesToReload {
+					if let rowView = tableView.rowView(atRow: row, makeIfNecessary: false) {
+						Motion.crossfade(rowView, duration: Motion.micro)
+					}
+				}
+			}
 			reloadCells(for: indexesToReload)
 		}
+	}
+
+	private func applyAnimatedDiffIfEligible(from oldArticles: ArticleArray, to newArticles: ArticleArray) -> Bool {
+		guard isViewLoaded,
+			  view.window != nil,
+			  !Motion.reduceMotion,
+			  tableView.numberOfRows == oldArticles.count,
+			  !oldArticles.isEmpty || !newArticles.isEmpty else {
+			return false
+		}
+
+		let oldIDs = oldArticles.map(\.articleID)
+		let newIDs = newArticles.map(\.articleID)
+		guard Set(oldIDs).count == oldIDs.count, Set(newIDs).count == newIDs.count else {
+			return false
+		}
+
+		let diff = newIDs.difference(from: oldIDs)
+		guard !diff.isEmpty, diff.count <= 160 else {
+			return false
+		}
+
+		var removedIndexes = IndexSet()
+		var insertedIndexes = IndexSet()
+		for change in diff {
+			switch change {
+			case .remove(let offset, _, _):
+				removedIndexes.insert(offset)
+			case .insert(let offset, _, _):
+				insertedIndexes.insert(offset)
+			}
+		}
+
+		Motion.animate(duration: Motion.standard, timingFunction: Motion.easeOut) {
+			tableView.beginUpdates()
+			if !removedIndexes.isEmpty {
+				tableView.removeRows(at: removedIndexes, withAnimation: [.effectFade, .slideUp])
+			}
+			if !insertedIndexes.isEmpty {
+				tableView.insertRows(at: insertedIndexes, withAnimation: [.effectFade, .slideDown])
+			}
+			tableView.endUpdates()
+		}
+		return true
 	}
 
 	private func reloadCells(for indexes: IndexSet) {

@@ -244,20 +244,15 @@ let appName = "Read"
 		UNUserNotificationCenter.current().delegate = self
 		UserNotificationManager.shared.start()
 
-		#if DEBUG
-		refreshTimer!.update()
-		ArticleStatusSyncTimer.shared.update()
-		#else
-		if AppDefaults.suppressSyncOnLaunch {
-			refreshTimer!.update()
-			ArticleStatusSyncTimer.shared.update()
-		} else {
+		if AppDefaults.refreshOnLaunch && !AppDefaults.suppressSyncOnLaunch {
 			DispatchQueue.main.async {
-				self.refreshTimer!.timedRefresh(nil)
+				self.refreshTimer?.timedRefresh(nil)
 				ArticleStatusSyncTimer.shared.timedRefresh(nil)
 			}
+		} else {
+			refreshTimer?.update()
+			ArticleStatusSyncTimer.shared.update()
 		}
-		#endif
 
 		if !AppDefaults.showDebugMenu {
 			debugMenuItem.menu?.removeItem(debugMenuItem)

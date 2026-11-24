@@ -395,7 +395,7 @@ object {
 	/* Subtle glare reduction for bright photos in dark mode; hover restores full brightness */
 	.articleBody img:not(.nnw-nozoom) {
 		filter: brightness(0.90) contrast(1.03);
-		transition: filter 180ms ease;
+		transition: filter var(--motion-fast, 180ms) var(--motion-ease-out, ease), opacity var(--motion-fast, 180ms) var(--motion-ease-out, ease);
 	}
 
 	.articleBody img:not(.nnw-nozoom):hover {
@@ -592,6 +592,7 @@ a.footnote:hover,
 		padding-right: 52px;
 		font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
 		max-width: calc(var(--line-length) * var(--article-text-size));
+		transition: max-width var(--motion-standard, 240ms) var(--motion-ease-out, ease);
 	}
 
 	:root {
@@ -625,6 +626,7 @@ a.footnote:hover,
 
 	.articleBody {
 		font-size: var(--article-text-size);
+		transition: font-size var(--motion-micro, 140ms) var(--motion-ease-out, ease);
 	}
 
 	@media (prefers-color-scheme: dark) {
@@ -661,7 +663,7 @@ a.footnote:hover,
 		text-decoration-color: var(--link-underline-color);
 		text-decoration-thickness: 1px;
 		text-underline-offset: 3px;
-		transition: background-color 120ms ease, text-decoration-color 120ms ease;
+		transition: background-color var(--motion-micro, 140ms) var(--motion-ease-out, ease), text-decoration-color var(--motion-micro, 140ms) var(--motion-ease-out, ease);
 	}
 
 	.articleBody a:has(img),

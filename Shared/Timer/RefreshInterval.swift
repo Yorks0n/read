@@ -8,8 +8,14 @@
 
 import Foundation
 
+extension Notification.Name {
+	static let refreshIntervalDidChange = Notification.Name("RefreshIntervalDidChangeNotification")
+	static let refreshOnLaunchDidChange = Notification.Name("RefreshOnLaunchDidChangeNotification")
+}
+
 enum RefreshInterval: Int, CaseIterable, Identifiable {
 	case manually = 1
+	case every15Minutes = 8
 	case every30Minutes = 3
 	case everyHour = 4
 	case every2Hours = 5
@@ -20,6 +26,8 @@ enum RefreshInterval: Int, CaseIterable, Identifiable {
 		switch self {
 		case .manually:
 			return 0
+		case .every15Minutes:
+			return 15 * 60
 		case .every30Minutes:
 			return 30 * 60
 		case .everyHour:
@@ -39,6 +47,8 @@ enum RefreshInterval: Int, CaseIterable, Identifiable {
 		switch self {
 		case .manually:
 			return NSLocalizedString("Manually", comment: "Manually")
+		case .every15Minutes:
+			return NSLocalizedString("Every 15 Minutes", comment: "Every 15 Minutes")
 		case .every30Minutes:
 			return NSLocalizedString("Every 30 Minutes", comment: "Every 30 Minutes")
 		case .everyHour:

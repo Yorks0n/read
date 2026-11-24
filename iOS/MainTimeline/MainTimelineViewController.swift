@@ -259,7 +259,7 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		super.viewDidAppear(animated)
 		isTimelineViewControllerPending = false
 		if navigationController?.navigationBar.alpha == 0 {
-			UIView.animate(withDuration: 0.5) {
+			Motion.animate(duration: Motion.standard) {
 				self.navigationController?.navigationBar.alpha = 1
 			}
 		}
@@ -877,6 +877,7 @@ private extension MainTimelineViewController {
 				UIAccessibility.post(notification: .announcement, argument: announcement)
 
 				self?.swipedArticleID = article.articleID
+				Haptics.impact(.light)
 				self?.toggleStar(article)
 				completion(true)
 			}
@@ -983,6 +984,7 @@ private extension MainTimelineViewController {
 				UIAccessibility.post(notification: .announcement, argument: announcement)
 
 				self?.swipedArticleID = article.articleID
+				Haptics.selection()
 				self?.toggleRead(article)
 				completion(true)
 			}

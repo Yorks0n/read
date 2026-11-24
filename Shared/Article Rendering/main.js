@@ -475,6 +475,51 @@ function populateReadingTime() {
 	target.textContent = cjkMatches.length > latinWords ? `约 ${minutes} 分钟阅读` : `${minutes} min read`;
 }
 
+// Smoothly reveal images that are still loading over the network without flickering cached images.
+function setupSmoothImageReveal() {
+	if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+		return;
+	}
+	document.querySelectorAll(".articleBody img:not(.nnw-nozoom), .nnw-primary-image img, .nnw-enclosure img").forEach(img => {
+		if (img.complete && img.naturalWidth > 0) {
+			return;
+		}
+		img.classList.add("nnw-img-reveal", "nnw-img-pending");
+		let revealed = false;
+		const reveal = () => {
+			if (revealed) {
+				return;
+			}
+			revealed = true;
+			requestAnimationFrame(() => {
+				img.classList.remove("nnw-img-pending");
+			});
+		};
+		img.addEventListener("load", reveal, { once: true });
+		img.addEventListener("error", reveal, { once: true });
+		// Safety fallback so slow or stalled images never stay invisible.
+		setTimeout(reveal, 2500);
+	});
+}
+
+// Live-update article text size class in place without reloading the whole page.
+function setArticleTextSizeClass(newClass) {
+	const bodyEl = document.getElementById("bodyContainer");
+	if (!bodyEl) {
+		return false;
+	}
+	recordScrollAnchor();
+	const sizeClasses = ["smallText", "mediumText", "largeText", "xlargeText", "xxlargeText"];
+	sizeClasses.forEach(cls => bodyEl.classList.remove(cls));
+	if (newClass) {
+		bodyEl.classList.add(newClass);
+	}
+	requestAnimationFrame(() => {
+		restoreScrollAnchor();
+	});
+	return true;
+}
+
 function processPage() {
 	// stripStyles must run first — wrapFrames sets aspect-ratio on fixed-size iframes, which stripStyles would remove.
 	stripStyles();
@@ -485,6 +530,7 @@ function processPage() {
 	sizeTailwindSVGs();
 	constrainBodyRelativeIframes();
 	convertImgSrc();
+	setupSmoothImageReveal();
 	flattenPreElements();
 	styleLocalFootnotes();
 	removeWpSmiley()

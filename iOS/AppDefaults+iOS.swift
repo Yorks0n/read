@@ -305,6 +305,7 @@ extension AppDefaults {
 		migrateFadeReadArticlesDefaultIfNeeded()
 
 		let platformDefaults: [String: Any] = [
+			Key.refreshInterval: RefreshInterval.every15Minutes.rawValue,
 			Key.refreshClearsReadArticles: false,
 			Key.timelineNumberOfLines: 2,
 			Key.timelineIconDimension: IconSize.medium.rawValue,

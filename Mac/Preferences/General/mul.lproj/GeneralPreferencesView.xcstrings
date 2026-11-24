@@ -91,6 +91,18 @@
         }
       }
     },
+    "e15-mN-rFr.title" : {
+      "comment" : "Class = \"NSMenuItem\"; title = \"Every 15 minutes\"; ObjectID = \"e15-mN-rFr\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Every 15 minutes"
+          }
+        }
+      }
+    },
     "EMq-9M-zTJ.title" : {
       "comment" : "Class = \"NSTextFieldCell\"; title = \"Press the Shift key to do the opposite.\"; ObjectID = \"EMq-9M-zTJ\";",
       "extractionState" : "extracted_with_value",
@@ -225,6 +237,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cada hora"
+          }
+        }
+      }
+    },
+    "rOl-cL-bTn.title" : {
+      "comment" : "Class = \"NSButtonCell\"; title = \"Refresh feeds on launch\"; ObjectID = \"rOl-cL-bTn\";",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Refresh feeds on launch"
           }
         }
       }

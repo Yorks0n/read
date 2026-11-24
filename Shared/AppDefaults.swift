@@ -41,6 +41,8 @@ enum AppDefaults {
 		static let timelineFadeReadArticles = "timelineFadeReadArticles"
 		static let didMigrateFadeReadArticlesDefault = "didMigrateFadeReadArticlesDefault"
 		static let timelineFeedNameAndDateAboveTitle = "timelineFeedNameAndDateAboveTitle"
+		static let refreshInterval = "refreshInterval"
+		static let refreshOnLaunch = "refreshOnLaunch"
 	}
 
 	/// Registered by both platforms. Each platform’s registerDefaults adds its own.
@@ -62,7 +64,8 @@ enum AppDefaults {
 			Key.timelineTextSize: TimelineTextSize.medium.rawValue,
 			Key.timelineShowFullTitles: false,
 			Key.timelineFadeReadArticles: true,
-			Key.timelineFeedNameAndDateAboveTitle: true
+			Key.timelineFeedNameAndDateAboveTitle: true,
+			Key.refreshOnLaunch: true
 		]
 	}
 
@@ -308,6 +311,34 @@ enum AppDefaults {
 		set {
 			UserDefaults.standard.set(newValue, forKey: Key.timelineFeedNameAndDateAboveTitle)
 			NotificationCenter.default.post(name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
+		}
+	}
+
+	static var refreshInterval: RefreshInterval {
+		get {
+			let rawValue = UserDefaults.standard.integer(forKey: Key.refreshInterval)
+			if rawValue == 2 { // Legacy every-10-minutes value.
+				return .every15Minutes
+			}
+			#if os(iOS)
+			return RefreshInterval(rawValue: rawValue) ?? .every15Minutes
+			#else
+			return RefreshInterval(rawValue: rawValue) ?? .every2Hours
+			#endif
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.refreshInterval)
+			NotificationCenter.default.post(name: .refreshIntervalDidChange, object: nil)
+		}
+	}
+
+	static var refreshOnLaunch: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.refreshOnLaunch)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.refreshOnLaunch)
+			NotificationCenter.default.post(name: .refreshOnLaunchDidChange, object: nil)
 		}
 	}
 }

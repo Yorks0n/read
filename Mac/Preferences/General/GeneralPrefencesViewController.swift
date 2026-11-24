@@ -17,6 +17,7 @@ final class GeneralPreferencesViewController: NSViewController {
 	@IBOutlet var showUnreadCountsButton: NSButton?
 	@IBOutlet var showUnreadCountDotButton: NSButton?
 	@IBOutlet var hideUnreadCountsButton: NSButton?
+	@IBOutlet var refreshOnLaunchButton: NSButton?
 
 	convenience init() {
 		self.init(nibName: "GeneralPreferencesView", bundle: nil)
@@ -53,7 +54,15 @@ final class GeneralPreferencesViewController: NSViewController {
 		updateUnreadCountDisplayButtons()
 	}
 
+	@objc func handleRefreshOnLaunchDidChange(_ notification: Notification) {
+		updateRefreshOnLaunchButton()
+	}
+
 	// MARK: - Actions
+
+	@IBAction func refreshOnLaunchDidChange(_ sender: NSButton) {
+		AppDefaults.refreshOnLaunch = (sender.state == .on)
+	}
 
 	@IBAction func unreadCountDisplaySettingDidChange(_ sender: NSButton) {
 		guard let unreadCountDisplay = UnreadCountDisplay(rawValue: sender.tag) else {
@@ -81,11 +90,17 @@ private extension GeneralPreferencesViewController {
 	func commonInit() {
 		NotificationCenter.default.addObserver(self, selector: #selector(applicationWillBecomeActive(_:)), name: NSApplication.willBecomeActiveNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDisplaySettingDidChange(_:)), name: .unreadCountDisplaySettingDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleRefreshOnLaunchDidChange(_:)), name: .refreshOnLaunchDidChange, object: nil)
 	}
 
 	func updateUI() {
 		updateBrowserPopup()
 		updateUnreadCountDisplayButtons()
+		updateRefreshOnLaunchButton()
+	}
+
+	func updateRefreshOnLaunchButton() {
+		refreshOnLaunchButton?.state = AppDefaults.refreshOnLaunch ? .on : .off
 	}
 
 	func updateUnreadCountDisplayButtons() {

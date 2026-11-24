@@ -66,8 +66,6 @@ private extension SidebarProgressView {
 
 	// MARK: Progress
 
-	static let animationDuration = 0.2
-
 	func stopProgressIfNeeded() {
 
 		if !isAnimatingProgress {
@@ -80,9 +78,7 @@ private extension SidebarProgressView {
 
 		superview?.layoutSubtreeIfNeeded()
 
-		NSAnimationContext.runAnimationGroup { context in
-			context.duration = SidebarProgressView.animationDuration
-			context.allowsImplicitAnimation = true
+		Motion.animate(duration: Motion.fast, timingFunction: Motion.easeOut, allowsImplicitAnimation: true) {
 			bottomConstraint.constant = -(heightConstraint.constant)
 			superview?.layoutSubtreeIfNeeded()
 		}
@@ -100,9 +96,7 @@ private extension SidebarProgressView {
 
 		superview?.layoutSubtreeIfNeeded()
 
-		NSAnimationContext.runAnimationGroup { context in
-			context.duration = SidebarProgressView.animationDuration
-			context.allowsImplicitAnimation = true
+		Motion.animate(duration: Motion.fast, timingFunction: Motion.easeOut, allowsImplicitAnimation: true) {
 			bottomConstraint.constant = 0
 			superview?.layoutSubtreeIfNeeded()
 		}

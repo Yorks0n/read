@@ -50,6 +50,12 @@
 			/** @type {HTMLElement} */
 		    this.arrow = this.popover.querySelector(`.${POPOVER_ARROW_CLS}`);
 			this.reposition();
+			const popoverEl = this.popover;
+			requestAnimationFrame(() => {
+				if (popoverEl && popoverEl.isConnected) {
+					popoverEl.classList.add("is-open");
+				}
+			});
   
 			/** @type {(ev:MouseEvent) => void} */
 			this.clickoutHandler = (ev) => {
@@ -70,13 +76,31 @@
 		}
   
 		cleanup() {
-			this.fnref.closest(`.${CONTAINER_CLS}`).style.zIndex = 0;
-			remove(this.popover);
+			const container = this.fnref.closest(`.${CONTAINER_CLS}`);
+			const popover = this.popover;
 			document.removeEventListener("click", this.clickoutHandler, {capture: true});
 			window.removeEventListener("resize", this.resizeHandler);
 			delete this.popover;
 			delete this.clickoutHandler;
 			delete this.resizeHandler;
+
+			const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+			if (!popover || reduceMotion) {
+				if (container) container.style.zIndex = 0;
+				remove(popover);
+				return;
+			}
+
+			popover.classList.remove("is-open");
+			setTimeout(() => {
+				if (container && !container.querySelector(`.${POPOVER_CLS}`)) {
+					container.style.zIndex = 0;
+				}
+				remove(popover);
+				if (container && !container.querySelector(`.${POPOVER_CLS}`)) {
+					container.style.zIndex = 0;
+				}
+			}, 150);
 		}
   
 		reposition() {
@@ -193,7 +217,11 @@
 		if (!id) return;
 		const fnref = document.getElementById(id);
 
-		window.scrollTo({ top: fnref.getBoundingClientRect().top + window.scrollY });
+		const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+		window.scrollTo({
+			top: fnref.getBoundingClientRect().top + window.scrollY,
+			behavior: reduceMotion ? "auto" : "smooth"
+		});
 	    ev.preventDefault();
 	});
 }());

@@ -42,6 +42,7 @@ final class DetailViewController: NSViewController, WKUIDelegate {
 
 	private lazy var regularWebViewController = createWebViewController()
 	private var searchWebViewController: DetailWebViewController?
+	private lazy var extractionProgressView = DetailExtractionProgressView()
 
 	var windowState: DetailWindowState {
 		currentWebViewController.windowState
@@ -54,6 +55,9 @@ final class DetailViewController: NSViewController, WKUIDelegate {
 				return
 			}
 			mouseoverLink = nil
+			if oldValue != nil {
+				Motion.crossfade(containerView, duration: Motion.micro)
+			}
 			containerView.contentView = webview
 		}
 	}
@@ -92,10 +96,18 @@ final class DetailViewController: NSViewController, WKUIDelegate {
 
 	override func viewDidLoad() {
 		currentWebViewController = regularWebViewController
+		installExtractionProgressView()
 		updateMouseoverLinkOverlay()
 	}
 
 	// MARK: - API
+
+	func setExtracting(_ isExtracting: Bool) {
+		guard isViewLoaded else {
+			return
+		}
+		extractionProgressView.setAnimating(isExtracting)
+	}
 
 	func setState(_ state: DetailState, mode: TimelineSourceMode) {
 		switch mode {
@@ -181,6 +193,17 @@ private extension DetailViewController {
 		return controller
 	}
 
+	func installExtractionProgressView() {
+		extractionProgressView.translatesAutoresizingMaskIntoConstraints = false
+		containerView.addSubview(extractionProgressView)
+		NSLayoutConstraint.activate([
+			extractionProgressView.topAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.topAnchor),
+			extractionProgressView.leadingAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.leadingAnchor),
+			extractionProgressView.trailingAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.trailingAnchor),
+			extractionProgressView.heightAnchor.constraint(equalToConstant: 2.0)
+		])
+	}
+
 	func webViewController(for mode: TimelineSourceMode) -> DetailWebViewController {
 		switch mode {
 		case .regular:
@@ -191,5 +214,105 @@ private extension DetailViewController {
 			}
 			return searchWebViewController!
 		}
+	}
+}
+
+// MARK: - DetailExtractionProgressView
+
+private final class DetailExtractionProgressView: NSView {
+
+	private let trackLayer = CALayer()
+	private let barLayer = CALayer()
+	private var isAnimating = false
+
+	override init(frame frameRect: NSRect) {
+		super.init(frame: frameRect)
+		commonInit()
+	}
+
+	required init?(coder: NSCoder) {
+		super.init(coder: coder)
+		commonInit()
+	}
+
+	private func commonInit() {
+		wantsLayer = true
+		alphaValue = 0.0
+		isHidden = true
+		layer?.masksToBounds = true
+
+		trackLayer.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
+		barLayer.backgroundColor = NSColor.controlAccentColor.cgColor
+		barLayer.cornerRadius = 1.0
+		layer?.addSublayer(trackLayer)
+		layer?.addSublayer(barLayer)
+	}
+
+	override func layout() {
+		super.layout()
+		CATransaction.begin()
+		CATransaction.setDisableActions(true)
+		trackLayer.frame = bounds
+		let barWidth = max(bounds.width * 0.28, 72.0)
+		barLayer.frame = CGRect(x: -barWidth, y: 0, width: barWidth, height: bounds.height)
+		CATransaction.commit()
+		if isAnimating {
+			restartSweepAnimation()
+		}
+	}
+
+	override func viewDidChangeEffectiveAppearance() {
+		super.viewDidChangeEffectiveAppearance()
+		trackLayer.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
+		barLayer.backgroundColor = NSColor.controlAccentColor.cgColor
+	}
+
+	func setAnimating(_ animating: Bool) {
+		guard animating != isAnimating else {
+			return
+		}
+		isAnimating = animating
+
+		if animating {
+			isHidden = false
+			needsLayout = true
+			restartSweepAnimation()
+			Motion.animate(duration: Motion.micro) {
+				self.animator().alphaValue = 1.0
+			}
+		} else {
+			Motion.animate(duration: Motion.micro, animations: {
+				self.animator().alphaValue = 0.0
+			}, completion: { [weak self] in
+				guard let self, !self.isAnimating else {
+					return
+				}
+				self.barLayer.removeAllAnimations()
+				self.isHidden = true
+			})
+		}
+	}
+
+	private func restartSweepAnimation() {
+		barLayer.removeAllAnimations()
+		guard !Motion.reduceMotion else {
+			CATransaction.begin()
+			CATransaction.setDisableActions(true)
+			barLayer.frame = bounds
+			CATransaction.commit()
+			return
+		}
+		let width = bounds.width
+		guard width > 0 else {
+			return
+		}
+		let barWidth = max(width * 0.28, 72.0)
+		let animation = CABasicAnimation(keyPath: "position.x")
+		animation.fromValue = -barWidth * 0.5
+		animation.toValue = width + barWidth * 0.5
+		animation.duration = 1.05
+		animation.repeatCount = .infinity
+		animation.timingFunction = Motion.easeInOut
+		barLayer.add(animation, forKey: "nnw.extraction.sweep")
 	}
 }

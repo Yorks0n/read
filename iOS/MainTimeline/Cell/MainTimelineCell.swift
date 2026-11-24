@@ -28,9 +28,14 @@ final class MainTimelineCell: UICollectionViewListCell {
 	/// Lines up the system separator with the text.
 	private lazy var separatorLeadingConstraint = separatorLayoutGuide.leadingAnchor.constraint(equalTo: contentView.leadingAnchor)
 
+	private var configuredArticleIdentity: String?
+
 	var cellData: MainTimelineCellData! {
 		didSet {
-			updateSubviews()
+			let newIdentity = "\(cellData.feedName)|\(cellData.title)|\(cellData.dateString)"
+			let isSameArticleUpdate = configuredArticleIdentity != nil && configuredArticleIdentity == newIdentity && window != nil
+			configuredArticleIdentity = newIdentity
+			updateSubviews(animated: isSameArticleUpdate)
 		}
 	}
 
@@ -40,7 +45,7 @@ final class MainTimelineCell: UICollectionViewListCell {
 			thumbnailView.image
 		}
 		set {
-			setThumbnailImage(newValue)
+			setThumbnailImage(newValue, animated: true)
 		}
 	}
 
@@ -56,8 +61,9 @@ final class MainTimelineCell: UICollectionViewListCell {
 
 	override func prepareForReuse() {
 		super.prepareForReuse()
+		configuredArticleIdentity = nil
 		indicatorView.isHidden = true
-		setThumbnailImage(nil)
+		setThumbnailImage(nil, animated: false)
 	}
 
 	override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
@@ -184,10 +190,18 @@ private extension MainTimelineCell {
 	}
 
 	/// Lays out again, since the thumbnail view is sized to the image. The placeholder color shows until there’s an image.
-	func setThumbnailImage(_ image: UIImage?) {
+	func setThumbnailImage(_ image: UIImage?, animated: Bool = false) {
 		if thumbnailView.image !== image {
-			thumbnailView.image = image
-			thumbnailView.backgroundColor = image == nil ? Assets.Colors.thumbnailPlaceholder : nil
+			let shouldCrossDissolve = animated && thumbnailView.image == nil && image != nil && window != nil
+			let applyImage = {
+				self.thumbnailView.image = image
+				self.thumbnailView.backgroundColor = image == nil ? Assets.Colors.thumbnailPlaceholder : nil
+			}
+			if shouldCrossDissolve {
+				Motion.crossDissolve(thumbnailView, duration: Motion.fast, animations: applyImage)
+			} else {
+				applyImage()
+			}
 			setNeedsLayout()
 		}
 	}
@@ -201,7 +215,7 @@ private extension MainTimelineCell {
 		}
 	}
 
-	func updateSubviews() {
+	func updateSubviews(animated: Bool = false) {
 		titleView.font = MainTimelineDefaultCellLayout.titleFont
 		titleView.attributedText = cellData.attributedTitle.applyingBaseFont(MainTimelineDefaultCellLayout.titleFont)
 
@@ -233,17 +247,17 @@ private extension MainTimelineCell {
 		}
 
 		if cellData.showThumbnail {
-			setThumbnailImage(cellData.thumbnail)
+			setThumbnailImage(cellData.thumbnail, animated: false)
 			thumbnailView.isHidden = false
 		} else {
-			setThumbnailImage(nil)
+			setThumbnailImage(nil, animated: false)
 			thumbnailView.isHidden = true
 		}
 
 		let active = isActiveSelection(configurationState)
 		updateColors(active: active)
-		updateIndicatorView(active: active)
-		updateFading(isSelected: configurationState.isSelected)
+		updateIndicatorView(active: active, animated: animated)
+		updateFading(isSelected: configurationState.isSelected, animated: animated)
 		updateAccessibilityLabel()
 		setNeedsLayout()
 	}
@@ -260,33 +274,47 @@ private extension MainTimelineCell {
 		feedNameView.textColor = active ? .white : .secondaryLabel
 	}
 
-	func updateIndicatorView(active: Bool) {
+	func updateIndicatorView(active: Bool, animated: Bool = false) {
 		guard cellData != nil else {
 			indicatorView.isHidden = true
 			return
 		}
-		if cellData.starred {
-			indicatorView.iconImage = Assets.Images.starredFeed
-			indicatorView.tintColor = active ? .white : Assets.Colors.star
-			indicatorView.isHidden = false
-		} else if !cellData.read {
-			indicatorView.iconImage = Assets.Images.unreadCellIndicator
-			indicatorView.tintColor = active ? .white : Assets.Colors.secondaryAccent
-			indicatorView.isHidden = false
+		let applyIndicator = {
+			if self.cellData.starred {
+				self.indicatorView.iconImage = Assets.Images.starredFeed
+				self.indicatorView.tintColor = active ? .white : Assets.Colors.star
+				self.indicatorView.isHidden = false
+			} else if !self.cellData.read {
+				self.indicatorView.iconImage = Assets.Images.unreadCellIndicator
+				self.indicatorView.tintColor = active ? .white : Assets.Colors.secondaryAccent
+				self.indicatorView.isHidden = false
+			} else {
+				self.indicatorView.isHidden = true
+			}
+		}
+
+		if animated {
+			Motion.crossDissolve(indicatorView, duration: Motion.micro, animations: applyIndicator)
 		} else {
-			indicatorView.isHidden = true
+			applyIndicator()
 		}
 	}
 
 	/// Fades the content view, not the background, so the selection highlight stays full strength.
 	/// The selected row never fades, since selecting an article marks it read.
-	func updateFading(isSelected: Bool) {
+	func updateFading(isSelected: Bool, animated: Bool = false) {
 		var alpha: CGFloat = 1.0
 		if let cellData, cellData.fadesReadArticles, cellData.read, !isSelected {
 			alpha = Self.readArticleAlpha
 		}
 		if contentView.alpha != alpha {
-			contentView.alpha = alpha
+			if animated {
+				Motion.animate(duration: Motion.micro) {
+					self.contentView.alpha = alpha
+				}
+			} else {
+				contentView.alpha = alpha
+			}
 		}
 	}
 

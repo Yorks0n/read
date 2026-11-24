@@ -95,7 +95,7 @@ class MainFeedCollectionViewFolderCell: UICollectionViewCell {
 			self.disclosureButton.transform = transform
 		}
 		if animate {
-			UIView.animate(withDuration: 0.3, animations: animations)
+			Motion.spring(duration: Motion.standard, bounce: 0.08, animations: animations)
 		} else {
 			animations()
 		}
@@ -104,7 +104,7 @@ class MainFeedCollectionViewFolderCell: UICollectionViewCell {
 	func updateUnreadCountVisibility(animated: Bool = true) {
 		let alpha: CGFloat = (!disclosureExpanded && unreadCountText != nil) ? 1 : 0
 		if animated {
-			UIView.animate {
+			Motion.animate(duration: Motion.fast) {
 				self.unreadCountLabel.alpha = alpha
 			}
 		} else {
@@ -114,6 +114,7 @@ class MainFeedCollectionViewFolderCell: UICollectionViewCell {
 
 	@IBAction
 	func toggleDisclosure() {
+		Haptics.selection()
 		setDisclosure(isExpanded: !disclosureExpanded, animated: true)
 		delegate?.mainFeedCollectionFolderViewCellDisclosureDidToggle(self, expanding: disclosureExpanded)
 	}

@@ -8,4 +8,4 @@ LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/../Frameworks @loader_pa
 PRODUCT_BUNDLE_IDENTIFIER = $(ORGANIZATION_IDENTIFIER).NetNewsWire-iOSTests
 PRODUCT_NAME = $(TARGET_NAME)
 SUPPORTED_PLATFORMS = iphoneos iphonesimulator
-TEST_HOST = $(BUILT_PRODUCTS_DIR)/NetNewsWire.app/NetNewsWire
+TEST_HOST = $(BUILT_PRODUCTS_DIR)/Read.app/Read

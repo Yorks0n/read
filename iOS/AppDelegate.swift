@@ -24,10 +24,14 @@ import Images
 @MainActor final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate, UnreadCountProvider {
 
 	private let backgroundTaskDispatchQueue = DispatchQueue.init(label: "BGTaskScheduler")
+	private var refreshTimer: AccountRefreshTimer?
+	private var hasHandledInitialLaunchRefresh = false
 
 	var shuttingDown = false {
 		didSet {
 			if shuttingDown {
+				refreshTimer?.shuttingDown = true
+				refreshTimer?.invalidate()
 				ArticleStatusSyncTimer.shared.stop()
 			}
 		}
@@ -56,6 +60,7 @@ import Images
 		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidChange(_:)), name: .UnreadCountDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(accountRefreshDidFinish(_:)), name: .AccountRefreshDidFinish, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUnreadCountDisplaySettingDidChange(_:)), name: .unreadCountDisplaySettingDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleRefreshIntervalDidChange(_:)), name: .refreshIntervalDidChange, object: nil)
 	}
 
 	func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
@@ -109,6 +114,9 @@ import Images
 		ExtensionFeedAddRequestFile.shared.start()
 #endif
 
+		refreshTimer = AccountRefreshTimer()
+		refreshTimer?.update()
+
 		#if DEBUG
 		ArticleStatusSyncTimer.shared.update()
 		#endif
@@ -160,6 +168,10 @@ import Images
 		updateBadge()
 	}
 
+	@objc func handleRefreshIntervalDidChange(_ notification: Notification) {
+		refreshTimer?.update()
+	}
+
 	// MARK: - API
 
 	func manualRefresh(errorHandler: @escaping @Sendable (Error) -> Void) {
@@ -186,6 +198,7 @@ import Images
 		ExtensionFeedAddRequestFile.shared.suspend()
 #endif
 
+		refreshTimer?.suspend()
 		ArticleStatusSyncTimer.shared.invalidate()
 		scheduleBackgroundFeedRefresh()
 		syncArticleStatus()
@@ -203,14 +216,47 @@ import Images
 			_ = await TrashRetentionManager.shared.purgeExpiredTrashAcrossAllAccounts()
 		}
 
-		if let lastRefresh = AppDefaults.lastRefresh {
-			if Date() > lastRefresh.addingTimeInterval(15 * 60) {
-				AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.log)
+		let isInitialLaunch = !hasHandledInitialLaunchRefresh
+		hasHandledInitialLaunchRefresh = true
+
+		if isInitialLaunch {
+			if AppDefaults.refreshOnLaunch {
+				if let refreshTimer {
+					refreshTimer.timedRefresh(nil)
+				} else {
+					AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.log)
+				}
 			} else {
+				refreshTimer?.update()
+				AccountManager.shared.syncArticleStatusAllWithoutWaiting()
+			}
+			return
+		}
+
+		let interval = AppDefaults.refreshInterval
+		if interval == .manually {
+			refreshTimer?.invalidate()
+			AccountManager.shared.syncArticleStatusAllWithoutWaiting()
+			return
+		}
+
+		if let lastRefresh = AppDefaults.lastRefresh {
+			if Date() > lastRefresh.addingTimeInterval(interval.inSeconds()) {
+				if let refreshTimer {
+					refreshTimer.timedRefresh(nil)
+				} else {
+					AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.log)
+				}
+			} else {
+				refreshTimer?.update()
 				AccountManager.shared.syncArticleStatusAllWithoutWaiting()
 			}
 		} else {
-			AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.log)
+			if let refreshTimer {
+				refreshTimer.timedRefresh(nil)
+			} else {
+				AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.log)
+			}
 		}
 	}
 
@@ -409,8 +455,14 @@ private extension AppDelegate {
 		// We send this to a dedicated serial queue because as of 11/05/19 on iOS 13.2 the call to the
 		// task scheduler can hang indefinitely.
 		backgroundTaskDispatchQueue.async {
+			let rawInterval = UserDefaults.standard.integer(forKey: "refreshInterval")
+			let interval = RefreshInterval(rawValue: rawInterval) ?? .every15Minutes
+			if interval == .manually {
+				BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: "com.ranchero.NetNewsWire.FeedRefresh")
+				return
+			}
 			do {
-				let earliestBeginInterval: TimeInterval = 60 * 60
+				let earliestBeginInterval = max(15 * 60, interval.inSeconds())
 				let request = BGAppRefreshTaskRequest(identifier: "com.ranchero.NetNewsWire.FeedRefresh")
 				request.earliestBeginDate = Date(timeIntervalSinceNow: earliestBeginInterval)
 				try BGTaskScheduler.shared.submit(request)

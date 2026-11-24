@@ -1350,12 +1350,14 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	func selectPrevArticle() {
 		if let article = prevArticle {
+			articleViewController?.setPendingNavigationDirection(.reverse)
 			selectArticle(article, animations: [.navigation, .scroll])
 		}
 	}
 
 	func selectNextArticle() {
 		if let article = nextArticle {
+			articleViewController?.setPendingNavigationDirection(.forward)
 			selectArticle(article, animations: [.navigation, .scroll])
 		}
 	}
@@ -1394,6 +1396,8 @@ struct SidebarItemNode: Hashable, Sendable {
 		if AccountManager.shared.unreadCount < 1 {
 			return
 		}
+
+		articleViewController?.setPendingNavigationDirection(.forward)
 
 		if selectNextUnreadArticleInTimeline() {
 			return
@@ -1611,14 +1615,14 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	func showStatusBar() {
 		prefersStatusBarHidden = false
-		UIView.animate(withDuration: 0.15) {
+		Motion.animate(duration: Motion.micro) {
 			self.rootSplitViewController.setNeedsStatusBarAppearanceUpdate()
 		}
 	}
 
 	func hideStatusBar() {
 		prefersStatusBarHidden = true
-		UIView.animate(withDuration: 0.15) {
+		Motion.animate(duration: Motion.micro) {
 			self.rootSplitViewController.setNeedsStatusBarAppearanceUpdate()
 		}
 	}

@@ -83,10 +83,19 @@ private extension Platform {
 
 		do {
 			#if os(macOS)
-			dataFolder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+			let appSupport = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+			dataFolder = appSupport
 
-			if let appName = appName ?? Bundle.main.infoDictionary?["CFBundleExecutable"] as? String {
-				dataFolder = dataFolder?.appendingPathComponent(appName)
+			if let resolvedAppName = appName ?? Bundle.main.infoDictionary?["CFBundleExecutable"] as? String {
+				let targetFolder = appSupport.appendingPathComponent(resolvedAppName)
+				let legacyFolder = appSupport.appendingPathComponent("NetNewsWire")
+				if appName == nil,
+				   resolvedAppName != "NetNewsWire",
+				   !FileManager.default.fileExists(atPath: targetFolder.path),
+				   FileManager.default.fileExists(atPath: legacyFolder.path) {
+					try? FileManager.default.moveItem(at: legacyFolder, to: targetFolder)
+				}
+				dataFolder = targetFolder
 			}
 			#else // iOS
 			dataFolder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false)

@@ -21,6 +21,17 @@ final class ThumbnailView: NSView {
 		}
 	}
 
+	func setImage(_ newImage: NSImage?, animated: Bool) {
+		guard image !== newImage else {
+			return
+		}
+		let shouldCrossfade = animated && image == nil && newImage != nil
+		image = newImage
+		if shouldCrossfade {
+			Motion.crossfade(self, duration: Motion.fast)
+		}
+	}
+
 	var cornerRadius: CGFloat = 0 {
 		didSet {
 			layer?.cornerRadius = cornerRadius

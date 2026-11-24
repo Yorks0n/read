@@ -44,7 +44,6 @@ extension AppDefaults.Key {
 	static let openInBrowserInBackground = "openInBrowserInBackground"
 	static let subscribeToFeedsInDefaultBrowser = "subscribeToFeedsInDefaultBrowser"
 	static let articleTextSize = "articleTextSize"
-	static let refreshInterval = "refreshInterval"
 	static let importOPMLAccountID = "importOPMLAccountID"
 	static let exportOPMLAccountID = "exportOPMLAccountID"
 	static let defaultBrowserID = "defaultBrowserID"
@@ -260,24 +259,16 @@ extension AppDefaults {
 		}
 	}
 
-	static var refreshInterval: RefreshInterval {
-		get {
-			let rawValue = UserDefaults.standard.integer(forKey: Key.refreshInterval)
-			if rawValue == 2 { // Old every-10-minutes setting — now using 30 minutes as minimum.
-				return .every30Minutes
-			}
-			return RefreshInterval(rawValue: rawValue) ?? .every2Hours
-		}
-		set {
-			UserDefaults.standard.set(newValue.rawValue, forKey: Key.refreshInterval)
-		}
-	}
-
 	@MainActor static func registerDefaults() {
-		// Migrate every-10-minute refresh interval to 30 minutes.
+		// Migrate legacy every-10-minute refresh interval to 15 minutes.
 		let rawValue = UserDefaults.standard.integer(forKey: Key.refreshInterval)
 		if rawValue == 2 {
-			UserDefaults.standard.set(RefreshInterval.every30Minutes.rawValue, forKey: Key.refreshInterval)
+			UserDefaults.standard.set(RefreshInterval.every15Minutes.rawValue, forKey: Key.refreshInterval)
+		}
+
+		// Carry over the legacy hidden suppressSyncOnLaunch flag if refreshOnLaunch hasn't been set explicitly yet.
+		if UserDefaults.standard.object(forKey: Key.refreshOnLaunch) == nil && AppDefaults.suppressSyncOnLaunch {
+			UserDefaults.standard.set(false, forKey: Key.refreshOnLaunch)
 		}
 
 		migrateLegacyTimelineShowSeparators()

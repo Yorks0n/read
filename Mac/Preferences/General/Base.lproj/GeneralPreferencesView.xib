@@ -9,6 +9,7 @@
             <connections>
                 <outlet property="defaultBrowserPopup" destination="Ci4-fW-KjU" id="7Nh-nU-Sbc"/>
                 <outlet property="hideUnreadCountsButton" destination="uC3-hD-nRb" id="uC3-oT-lTc"/>
+                <outlet property="refreshOnLaunchButton" destination="rOl-cK-bTn" id="rOl-oT-bTn"/>
                 <outlet property="showUnreadCountDotButton" destination="uC2-dS-hRb" id="uC2-oT-lTb"/>
                 <outlet property="showUnreadCountsButton" destination="uC1-sH-wRb" id="uC1-oT-lTa"/>
                 <outlet property="view" destination="WnV-px-wCT" id="gPv-Ow-1a1"/>
@@ -206,6 +207,7 @@
                                     <items>
                                         <menuItem title="Manually only" state="on" tag="1" id="doa-Wq-4Uq"/>
                                         <menuItem isSeparatorItem="YES" id="OcH-tD-W9Y"/>
+                                        <menuItem title="Every 15 minutes" tag="8" id="e15-mN-rFr"/>
                                         <menuItem title="Every 30 minutes" tag="3" id="rZU-Tg-xwo"/>
                                         <menuItem title="Every hour" tag="4" id="Qjt-qr-WER"/>
                                         <menuItem title="Every 2 hours" tag="5" id="o1h-xo-elW"/>
@@ -231,6 +233,16 @@
                                 <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="200" id="N1a-qV-4Os"/>
                             </constraints>
                         </popUpButton>
+                        <button verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="rOl-cK-bTn">
+                            <rect key="frame" x="110" y="-22" width="280" height="16"/>
+                            <buttonCell key="cell" type="check" title="Refresh feeds on launch" bezelStyle="regularSquare" imagePosition="left" state="on" inset="2" id="rOl-cL-bTn">
+                                <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                <font key="font" metaFont="system"/>
+                            </buttonCell>
+                            <connections>
+                                <action selector="refreshOnLaunchDidChange:" target="-2" id="rOl-aC-bTn"/>
+                            </connections>
+                        </button>
                     </subviews>
                     <constraints>
                         <constraint firstItem="Ci4-fW-KjU" firstAttribute="leading" secondItem="UI6-sq-M15" secondAttribute="leading" id="0Do-jh-Hqq"/>
@@ -241,7 +253,10 @@
                         <constraint firstItem="yrg-M3-Dbz" firstAttribute="leading" secondItem="Ut3-yd-q6G" secondAttribute="leading" id="Bmt-Mn-CCl"/>
                         <constraint firstItem="UI6-sq-M15" firstAttribute="top" secondItem="uCs-sP-rTr" secondAttribute="bottom" constant="20" id="DMk-OP-dpa"/>
                         <constraint firstItem="Ubm-Pk-l7x" firstAttribute="top" secondItem="Ci4-fW-KjU" secondAttribute="bottom" constant="12" id="E3r-xf-7aZ"/>
-                        <constraint firstAttribute="bottom" secondItem="SFF-mL-yc8" secondAttribute="bottom" constant="4" id="FAd-wh-IFu"/>
+                        <constraint firstItem="rOl-cK-bTn" firstAttribute="top" secondItem="SFF-mL-yc8" secondAttribute="bottom" constant="12" id="rOl-tP-c01"/>
+                        <constraint firstItem="rOl-cK-bTn" firstAttribute="leading" secondItem="SFF-mL-yc8" secondAttribute="leading" id="rOl-lD-c02"/>
+                        <constraint firstAttribute="trailing" secondItem="rOl-cK-bTn" secondAttribute="trailing" id="rOl-tR-c03"/>
+                        <constraint firstAttribute="bottom" secondItem="rOl-cK-bTn" secondAttribute="bottom" constant="4" id="FAd-wh-IFu"/>
                         <constraint firstItem="yrg-M3-Dbz" firstAttribute="trailing" secondItem="92N-8I-bOs" secondAttribute="trailing" id="JbY-CP-pK8"/>
                         <constraint firstAttribute="trailing" secondItem="Ubm-Pk-l7x" secondAttribute="trailing" id="KIg-w5-ceG"/>
                         <constraint firstItem="Wsb-Lr-8Q7" firstAttribute="leading" secondItem="Ut3-yd-q6G" secondAttribute="leading" id="KT2-cC-duX"/>

@@ -50,7 +50,7 @@ final class TimelineTableCellView: NSTableCellView {
 			thumbnailView.image
 		}
 		set {
-			setThumbnailImage(newValue)
+			setThumbnailImage(newValue, animated: true)
 		}
 	}
 
@@ -319,9 +319,9 @@ private extension TimelineTableCellView {
 	}
 
 	/// Lays out again, since the thumbnail view is sized to the image.
-	func setThumbnailImage(_ image: NSImage?) {
+	func setThumbnailImage(_ image: NSImage?, animated: Bool = false) {
 		if thumbnailView.image !== image {
-			thumbnailView.image = image
+			thumbnailView.setImage(image, animated: animated)
 			needsLayout = true
 		}
 	}

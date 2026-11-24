@@ -35,6 +35,8 @@ final class WebViewController: UIViewController {
 	private var bottomShowBarsView: UIView!
 	private var topShowBarsViewConstraint: NSLayoutConstraint!
 	private var bottomShowBarsViewConstraint: NSLayoutConstraint!
+	private let extractionProgressView = WebViewExtractionProgressView()
+	private var pendingCrossfadeOnFinish = false
 
 	private var webView: PreloadedWebView? {
 		return view.subviews[0] as? PreloadedWebView
@@ -102,6 +104,7 @@ final class WebViewController: UIViewController {
 		// Configure the tap zones
 		configureTopShowBarsView()
 		configureBottomShowBarsView()
+		configureExtractionProgressView()
 
 		loadWebView()
 	}
@@ -161,6 +164,7 @@ final class WebViewController: UIViewController {
 	}
 
 	@objc func currentArticleThemeDidChangeNotification(_ note: Notification) {
+		pendingCrossfadeOnFinish = true
 		loadWebView()
 	}
 
@@ -330,12 +334,12 @@ final class WebViewController: UIViewController {
 
 		guard articleExtractor?.state != .processing else {
 			stopArticleExtractor()
-			loadWebView()
 			return
 		}
 
 		guard !isShowingExtractedArticle else {
 			isShowingExtractedArticle = false
+			pendingCrossfadeOnFinish = true
 			loadWebView()
 			articleExtractorButtonState = .off
 			return
@@ -344,6 +348,7 @@ final class WebViewController: UIViewController {
 		if let articleExtractor = articleExtractor {
 			if article.preferredLink == articleExtractor.articleLink {
 				isShowingExtractedArticle = true
+				pendingCrossfadeOnFinish = true
 				loadWebView()
 				articleExtractorButtonState = .on
 			}
@@ -409,19 +414,21 @@ extension WebViewController: ArticleExtractorDelegate {
 		}
 		stopArticleExtractor()
 		articleExtractorButtonState = .error
-		loadWebView()
+		Haptics.notify(.warning)
 	}
 
 	func articleExtractionDidComplete(extractedArticle: ExtractedArticle) {
 		guard let articleExtractor, articleExtractor.state != .cancelled else {
 			return
 		}
+		extractionProgressView.setAnimating(false)
 		self.extractedArticle = extractedArticle
 		if let restoreWindowScrollY = restoreWindowScrollY {
 			windowScrollY = restoreWindowScrollY
 			self.restoreWindowScrollY = nil
 		}
 		isShowingExtractedArticle = true
+		pendingCrossfadeOnFinish = true
 		loadWebView()
 		articleExtractorButtonState = .on
 	}
@@ -478,9 +485,24 @@ extension WebViewController: UIContextMenuInteractionDelegate {
 extension WebViewController: WKNavigationDelegate {
 
 	func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-		for (index, view) in view.subviews.enumerated() {
-			if index != 0, let oldWebView = view as? PreloadedWebView {
-				oldWebView.removeFromSuperview()
+		if pendingCrossfadeOnFinish {
+			pendingCrossfadeOnFinish = false
+			let effectiveDuration = Motion.duration(Motion.fast)
+			if effectiveDuration > 0 {
+				let transition = CATransition()
+				transition.type = .fade
+				transition.duration = effectiveDuration
+				transition.timingFunction = Motion.easeOut
+				webView.layer.add(transition, forKey: "nnw.motion.crossfade")
+			}
+		}
+		for (index, subview) in view.subviews.enumerated() {
+			if index != 0, let oldWebView = subview as? PreloadedWebView {
+				Motion.animate(duration: Motion.micro, animations: {
+					oldWebView.alpha = 0
+				}, completion: { _ in
+					oldWebView.removeFromSuperview()
+				})
 			}
 		}
 	}
@@ -721,7 +743,7 @@ private extension WebViewController {
 		let theme = ArticleThemesManager.shared.currentTheme
 		let rendering: ArticleRenderer.Rendering
 
-		if let articleExtractor = articleExtractor, articleExtractor.state == .processing {
+		if let articleExtractor = articleExtractor, articleExtractor.state == .processing, article == nil {
 			rendering = ArticleRenderer.loadingHTML(theme: theme)
 		} else if let articleExtractor = articleExtractor, articleExtractor.state == .failedToParse, let article = article {
 			rendering = ArticleRenderer.articleHTML(article: article, theme: theme, routesThumbnailImages: true)
@@ -772,6 +794,7 @@ private extension WebViewController {
 			extractor.process()
 			articleExtractor = extractor
 			articleExtractorButtonState = .animated
+			extractionProgressView.setAnimating(true)
 		}
 	}
 
@@ -780,6 +803,7 @@ private extension WebViewController {
 		articleExtractor = nil
 		isShowingExtractedArticle = false
 		articleExtractorButtonState = .off
+		extractionProgressView.setAnimating(false)
 	}
 
 	/// Each reload draws and encodes the icon again, so icons for other feeds and authors are skipped.
@@ -896,6 +920,17 @@ private extension WebViewController {
 			bottomShowBarsView.heightAnchor.constraint(equalToConstant: 44.0)
 		])
 		bottomShowBarsView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(showBars(_:))))
+	}
+
+	func configureExtractionProgressView() {
+		extractionProgressView.translatesAutoresizingMaskIntoConstraints = false
+		view.addSubview(extractionProgressView)
+		NSLayoutConstraint.activate([
+			extractionProgressView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+			extractionProgressView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+			extractionProgressView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+			extractionProgressView.heightAnchor.constraint(equalToConstant: 2.0)
+		])
 	}
 
 	func updateBottomSafeAreaForFullScreen() {
@@ -1042,5 +1077,109 @@ extension WebViewController {
 
 	func useSelectionForFind() {
 		webView?.useSelectionForFind(nil)
+	}
+}
+
+// MARK: - WebViewExtractionProgressView
+
+private final class WebViewExtractionProgressView: UIView {
+
+	private let trackLayer = CALayer()
+	private let barLayer = CALayer()
+	private var isAnimating = false
+
+	override init(frame: CGRect) {
+		super.init(frame: frame)
+		commonInit()
+	}
+
+	required init?(coder: NSCoder) {
+		super.init(coder: coder)
+		commonInit()
+	}
+
+	private func commonInit() {
+		isUserInteractionEnabled = false
+		clipsToBounds = true
+		alpha = 0.0
+		isHidden = true
+
+		layer.addSublayer(trackLayer)
+		layer.addSublayer(barLayer)
+		barLayer.cornerRadius = 1.0
+		updateColors()
+
+		registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+			self.updateColors()
+		}
+	}
+
+	override func layoutSubviews() {
+		super.layoutSubviews()
+		CATransaction.begin()
+		CATransaction.setDisableActions(true)
+		trackLayer.frame = bounds
+		let barWidth = max(bounds.width * 0.28, 72.0)
+		barLayer.frame = CGRect(x: -barWidth, y: 0, width: barWidth, height: bounds.height)
+		CATransaction.commit()
+		if isAnimating {
+			restartSweepAnimation()
+		}
+	}
+
+	private func updateColors() {
+		let accent = Assets.Colors.primaryAccent
+		trackLayer.backgroundColor = accent.withAlphaComponent(0.14).cgColor
+		barLayer.backgroundColor = accent.cgColor
+	}
+
+	func setAnimating(_ animating: Bool) {
+		guard animating != isAnimating else {
+			return
+		}
+		isAnimating = animating
+
+		if animating {
+			isHidden = false
+			setNeedsLayout()
+			layoutIfNeeded()
+			restartSweepAnimation()
+			Motion.animate(duration: Motion.micro) {
+				self.alpha = 1.0
+			}
+		} else {
+			Motion.animate(duration: Motion.micro, animations: {
+				self.alpha = 0.0
+			}, completion: { [weak self] _ in
+				guard let self, !self.isAnimating else {
+					return
+				}
+				self.barLayer.removeAllAnimations()
+				self.isHidden = true
+			})
+		}
+	}
+
+	private func restartSweepAnimation() {
+		barLayer.removeAllAnimations()
+		guard !Motion.reduceMotion else {
+			CATransaction.begin()
+			CATransaction.setDisableActions(true)
+			barLayer.frame = bounds
+			CATransaction.commit()
+			return
+		}
+		let width = bounds.width
+		guard width > 0 else {
+			return
+		}
+		let barWidth = max(width * 0.28, 72.0)
+		let animation = CABasicAnimation(keyPath: "position.x")
+		animation.fromValue = -barWidth * 0.5
+		animation.toValue = width + barWidth * 0.5
+		animation.duration = 1.05
+		animation.repeatCount = .infinity
+		animation.timingFunction = Motion.easeInOut
+		barLayer.add(animation, forKey: "nnw.extraction.sweep")
 	}
 }

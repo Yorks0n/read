@@ -1,9 +1,42 @@
+/* Unified motion tokens shared across all themes and platforms. */
+:root {
+	--motion-micro: 140ms;
+	--motion-fast: 180ms;
+	--motion-standard: 240ms;
+	--motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* This makes the leading edge of the article stable.
    <https://discourse.netnewswire.com/t/account-for-layout-shift-from-macos-scrollbar-in-themes/328>
 */
 
 html {
 	scrollbar-gutter: stable;
+}
+
+/* Subtle editorial page settle when an article renders. */
+@keyframes nnwArticleSettle {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.nnw-reader-article {
+	animation: nnwArticleSettle var(--motion-fast) var(--motion-ease-out) both;
+}
+
+/* Smooth fade-in for network images as they finish decoding; cached images appear immediately. */
+img.nnw-img-pending {
+	opacity: 0;
+}
+
+img.nnw-img-reveal {
+	transition: opacity var(--motion-fast) var(--motion-ease-out);
 }
 
 /* Keep absolutely positioned feed content from escaping the body and overlapping the title.
@@ -176,6 +209,34 @@ img[src*="/img/social/"] {
 	max-width: 44em;
 	border-radius: 0.3em;
 	box-sizing: border-box;
+	opacity: 0;
+	transform: translateY(-4px) scale(0.97);
+	transform-origin: top center;
+	transition: opacity var(--motion-micro) var(--motion-ease-out), transform var(--motion-micro) var(--motion-ease-out);
+}
+
+.newsfoot-footnote-popover.is-open {
+	opacity: 1;
+	transform: translateY(0) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.nnw-reader-article {
+		animation: none;
+	}
+
+	img.nnw-img-pending {
+		opacity: 1;
+	}
+
+	img.nnw-img-reveal,
+	.newsfoot-footnote-popover {
+		transition: none;
+	}
+
+	.newsfoot-footnote-popover {
+		transform: none;
+	}
 }
 
 .newsfoot-footnote-popover-arrow {

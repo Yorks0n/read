@@ -27,12 +27,16 @@ final class DetailWebViewController: NSViewController {
 	var state: DetailState = .noSelection {
 		didSet {
 			if state != oldValue {
+				let isSameArticleReaderToggle = Self.isSameArticleModeToggle(from: oldValue, to: state)
 				switch state {
 				case .article(_, let scrollY), .extracted(_, _, let scrollY):
 					windowScrollY = scrollY
 					pendingScrollRestorationY = scrollY
 				default:
 					break
+				}
+				if isSameArticleReaderToggle {
+					pendingCrossfadeOnFinish = true
 				}
 				reloadHTML()
 			}
@@ -71,6 +75,7 @@ final class DetailWebViewController: NSViewController {
 	private let detailIconSchemeHandler = DetailIconSchemeHandler()
 	private var waitingForFirstReload = false
 	private var isReloadingHTML = false
+	private var pendingCrossfadeOnFinish = false
 	private let keyboardDelegate = DetailKeyboardDelegate()
 	private var windowScrollY: CGFloat?
 
@@ -148,7 +153,7 @@ final class DetailWebViewController: NSViewController {
 	func userDefaultsDidChange() {
 		if articleTextSize != AppDefaults.articleTextSize {
 			articleTextSize = AppDefaults.articleTextSize
-			reloadHTMLMaintainingScrollPosition()
+			applyArticleTextSizeInPlace()
 		}
 		if isArticleContentJavascriptEnabled != AppDefaults.isArticleContentJavascriptEnabled {
 			isArticleContentJavascriptEnabled = AppDefaults.isArticleContentJavascriptEnabled
@@ -157,6 +162,7 @@ final class DetailWebViewController: NSViewController {
 	}
 
 	@objc func currentArticleThemeDidChangeNotification(_ note: Notification) {
+		pendingCrossfadeOnFinish = true
 		reloadHTMLMaintainingScrollPosition()
 	}
 
@@ -257,15 +263,28 @@ extension DetailWebViewController: WKNavigationDelegate, WKUIDelegate {
 		reloadHTML()
 
 		// Waiting for the first navigation to commit isn't enough to avoid the flash of white.
-		// Delaying an additional half a second seems to be enough.
-		DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+		// Delaying briefly, then smoothly fading in avoids both the white flash and an abrupt pop-in.
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak webView] in
+			guard let webView, webView.isHidden else {
+				return
+			}
+			webView.wantsLayer = true
+			webView.alphaValue = 0.0
 			webView.isHidden = false
+			Motion.animate(duration: Motion.fast) {
+				webView.animator().alphaValue = 1.0
+			}
 		}
 	}
 
 	public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
 		guard webView === self.webView else {
 			return
+		}
+
+		if pendingCrossfadeOnFinish {
+			pendingCrossfadeOnFinish = false
+			Motion.crossfade(webView, duration: Motion.fast)
 		}
 
 		removeOldWebViews()
@@ -355,7 +374,35 @@ private extension DetailWebViewController {
 			if let window = view.window, let responder = window.firstResponder as? NSView, responder.isDescendant(of: oldWebView) {
 				window.makeFirstResponder(webView)
 			}
-			oldWebView.removeFromSuperview()
+			oldWebView.wantsLayer = true
+			Motion.animate(duration: Motion.micro, animations: {
+				oldWebView.animator().alphaValue = 0.0
+			}, completion: {
+				oldWebView.removeFromSuperview()
+			})
+		}
+	}
+
+	func applyArticleTextSizeInPlace() {
+		guard article != nil, let webView else {
+			reloadHTMLMaintainingScrollPosition()
+			return
+		}
+		let cssClass = articleTextSize.cssClass
+		webView.evaluateJavaScript("typeof setArticleTextSizeClass === 'function' ? setArticleTextSizeClass('\(cssClass)') : false") { [weak self] result, _ in
+			if (result as? Bool) != true {
+				self?.reloadHTMLMaintainingScrollPosition()
+			}
+		}
+	}
+
+	static func isSameArticleModeToggle(from oldState: DetailState, to newState: DetailState) -> Bool {
+		switch (oldState, newState) {
+		case (.article(let oldArticle, _), .extracted(let newArticle, _, _)),
+			 (.extracted(let oldArticle, _, _), .article(let newArticle, _)):
+			return oldArticle == newArticle
+		default:
+			return false
 		}
 	}
 

@@ -1,7 +1,15 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "" : {},
+    "" : {
+
+    },
+    "(last downloaded %@)" : {
+      "comment" : "Activity log — when HTML metadata for a URL was last downloaded — %@ is a date"
+    },
+    "(No Text)" : {
+      "comment" : "No Text"
+    },
     "%@ of %@" : {
       "comment" : "Status bar progress",
       "localizations" : {
@@ -22,25 +30,26 @@
     "%i Unread" : {
       "comment" : "14 Unread"
     },
-    "%lld" : {},
-    "%lld MB" : {},
+    "%lld" : {
+
+    },
+    "%lld MB" : {
+
+    },
     "%lld months" : {
       "comment" : "Dinosaur staleness threshold in months"
     },
-    "(No Text)" : {
-      "comment" : "No Text"
+    "^[%lld folder](inflect: true), ^[%lld feed](inflect: true)" : {
+      "comment" : "Status bar: number of folders and feeds"
     },
-    "(last downloaded %@)" : {
-      "comment" : "Activity log — when HTML metadata for a URL was last downloaded — %@ is a date"
+    "7 Days" : {
+      "comment" : "Trash retention 7 days"
     },
     "14 Days" : {
       "comment" : "Trash retention 14 days"
     },
     "30 Days" : {
       "comment" : "Trash retention 30 days"
-    },
-    "7 Days" : {
-      "comment" : "Trash retention 7 days"
     },
     "90 Days" : {
       "comment" : "Trash retention 90 days"
@@ -66,9 +75,6 @@
           }
         }
       }
-    },
-    "API URL: https://fresh.rss.net/api/greader.php" : {
-      "comment" : "FreshRSS API Helper"
     },
     "About Read" : {
       "comment" : "About Read"
@@ -122,7 +128,9 @@
     "Add" : {
       "comment" : "Add button"
     },
-    "Add ${url} to ${accountName}" : {},
+    "Add ${url} to ${accountName}" : {
+
+    },
     "Add Account" : {
       "comment" : "Add Account",
       "localizations" : {
@@ -133,15 +141,6 @@
           }
         }
       }
-    },
-    "Add Feed" : {
-      "comment" : "Add Feed"
-    },
-    "Add Folder" : {
-      "comment" : "Add Folder"
-    },
-    "Add Item" : {
-      "comment" : "Add Item"
     },
     "Add an account by clicking the + button." : {
       "comment" : "Add Account Explainer",
@@ -156,6 +155,15 @@
     },
     "Add an iCloud account to enable automatic iCloud storage cleanup." : {
       "comment" : "No iCloud account footer"
+    },
+    "Add Feed" : {
+      "comment" : "Add Feed"
+    },
+    "Add Folder" : {
+      "comment" : "Add Folder"
+    },
+    "Add Item" : {
+      "comment" : "Add Item"
     },
     "Adding %@ to Read." : {
       "comment" : "A description of an action that adds a feed to a folder.",
@@ -179,14 +187,14 @@
     "All Articles" : {
       "comment" : "All Articles"
     },
-    "All Unread" : {
-      "comment" : "All Unread pseudo-feed title"
-    },
     "All articles in Trash will be permanently deleted from this device and iCloud. Emails on your mail server will not be affected." : {
       "comment" : "Empty Trash alert message"
     },
     "All articles in Trash will be permanently deleted from this device and iCloud. This cannot be undone." : {
       "comment" : "Empty Trash alert message"
+    },
+    "All Unread" : {
+      "comment" : "All Unread pseudo-feed title"
     },
     "Already added" : {
       "comment" : "Feed finder"
@@ -200,6 +208,9 @@
     "Always Use Reader View" : {
       "comment" : "Always Use Reader View"
     },
+    "API URL: https://fresh.rss.net/api/greader.php" : {
+      "comment" : "FreshRSS API Helper"
+    },
     "App Password" : {
       "comment" : "IMAP password"
     },
@@ -211,6 +222,12 @@
     },
     "Are you sure you want to delete %d feeds?" : {
       "comment" : "Delete feeds alert message"
+    },
+    "Are you sure you want to delete the “%@” feed?" : {
+      "comment" : "Feed delete text"
+    },
+    "Are you sure you want to delete the “%@” folder?" : {
+      "comment" : "Folder delete text"
     },
     "Are you sure you want to delete the %d selected items?" : {
       "comment" : "Items delete text"
@@ -234,12 +251,6 @@
     },
     "Are you sure you want to delete the theme “%@”?" : {
       "comment" : "Delete Theme Message"
-    },
-    "Are you sure you want to delete the “%@” feed?" : {
-      "comment" : "Feed delete text"
-    },
-    "Are you sure you want to delete the “%@” folder?" : {
-      "comment" : "Folder delete text"
     },
     "Are you sure you want to remove this account? Read will no longer be able to access articles and feeds unless the account is added again." : {
       "comment" : "Log Out and Remove Account"
@@ -321,6 +332,21 @@
     "Cache pruned and databases compacted. No expired articles found." : {
       "comment" : "Compact finished none purged"
     },
+    "Can’t add a feed because no feed was found." : {
+      "comment" : "Feed finder"
+    },
+    "Can’t Add iCloud Account" : {
+      "comment" : "CloudKit account setup failure description — iCloud Drive not enabled."
+    },
+    "Can’t add this feed because of a download error: “%@”" : {
+      "comment" : "Feed finder"
+    },
+    "Can’t add this feed because you’ve already added it in %@." : {
+      "comment" : "Feed finder"
+    },
+    "Can’t add this feed because you’ve already added it." : {
+      "comment" : "Feed finder"
+    },
     "Cancel" : {
       "comment" : "Cancel button",
       "localizations" : {
@@ -335,35 +361,14 @@
     "Canceled." : {
       "comment" : "Scan status text when canceled"
     },
-    "Can’t Add iCloud Account" : {
-      "comment" : "CloudKit account setup failure description — iCloud Drive not enabled."
-    },
-    "Can’t add a feed because no feed was found." : {
-      "comment" : "Feed finder"
-    },
-    "Can’t add this feed because of a download error: “%@”" : {
-      "comment" : "Feed finder"
-    },
-    "Can’t add this feed because you’ve already added it in %@." : {
-      "comment" : "Feed finder"
-    },
-    "Can’t add this feed because you’ve already added it." : {
-      "comment" : "Feed finder"
-    },
     "Choose .eml newsletter files to import into Newsletters." : {
       "comment" : "Import EML message"
     },
-    "Choose Folder" : {
-      "comment" : "Choose Folder"
-    },
-    "Choose Mailbox" : {
-      "comment" : "Mailbox picker"
+    "Choose a location for the exported OPML file." : {
+      "comment" : "Export OPML"
     },
     "Choose a Subscriptions.plist file:" : {
       "comment" : "NNW3 Import"
-    },
-    "Choose a location for the exported OPML file." : {
-      "comment" : "Export OPML"
     },
     "Choose an account to receive the imported feeds and folders" : {
       "comment" : "Import Account"
@@ -380,6 +385,12 @@
     },
     "Choose an account with the subscriptions to export" : {
       "comment" : "Export Account"
+    },
+    "Choose Folder" : {
+      "comment" : "Choose Folder"
+    },
+    "Choose Mailbox" : {
+      "comment" : "Mailbox picker"
     },
     "Clean Up" : {
       "comment" : "Clean Up button"
@@ -542,6 +553,17 @@
         }
       }
     },
+    "Delete “%@”?" : {
+      "comment" : "Delete account alert title",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar «%@»?"
+          }
+        }
+      }
+    },
     "Delete Feed" : {
       "comment" : "Delete Feed"
     },
@@ -572,17 +594,6 @@
     "Delete Theme?" : {
       "comment" : "Delete Theme"
     },
-    "Delete “%@”?" : {
-      "comment" : "Delete account alert title",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Eliminar «%@»?"
-          }
-        }
-      }
-    },
     "Deleted Read Later and Newsletter articles move to Trash first. Once expired, articles are permanently deleted from this device and iCloud without affecting any emails on your mail server." : {
       "comment" : "Trash retention footer"
     },
@@ -612,9 +623,6 @@
     "Dismiss" : {
       "comment" : "Dismiss"
     },
-    "Done" : {
-      "comment" : "Done"
-    },
     "Don’t have a BazQux account?" : {
       "comment" : "No BazQux"
     },
@@ -626,6 +634,9 @@
     },
     "Don’t have an Inoreader account?" : {
       "comment" : "No Inoreader"
+    },
+    "Done" : {
+      "comment" : "Done"
     },
     "Download Error" : {
       "comment" : "Feed finder"
@@ -696,14 +707,17 @@
     "Every 2 Hours" : {
       "comment" : "Every 2 Hours"
     },
-    "Every 30 Minutes" : {
-      "comment" : "Every 30 Minutes"
-    },
     "Every 4 Hours" : {
       "comment" : "Every 4 Hours"
     },
     "Every 8 Hours" : {
       "comment" : "Every 8 Hours"
+    },
+    "Every 15 Minutes" : {
+      "comment" : "Every 15 Minutes"
+    },
+    "Every 30 Minutes" : {
+      "comment" : "Every 30 Minutes"
     },
     "Every Hour" : {
       "comment" : "Every Hour"
@@ -788,14 +802,14 @@
     "Filter Read Feeds" : {
       "comment" : "Filter Read Feeds"
     },
-    "Find Out More" : {
-      "comment" : "Find Out More"
-    },
     "Find in Article" : {
       "comment" : "Find in Article"
     },
     "Find out more" : {
       "comment" : "No FreshRSS Button"
+    },
+    "Find Out More" : {
+      "comment" : "Find Out More"
     },
     "Finding feed" : {
       "comment" : "Finding feed"
@@ -817,6 +831,9 @@
     },
     "Folders, smart feeds, and authors with avatars" : {
       "comment" : "Feed Icons setting: explains when Automatic shows feed icons"
+    },
+    "from cache" : {
+      "comment" : "Activity log — appended when a download was served from cache instead of the network"
     },
     "Full Screen Articles" : {
       "comment" : "Full Screen Articles"
@@ -847,6 +864,9 @@
     "Go To All Unread" : {
       "comment" : "Go To All Unread"
     },
+    "Go to Feed" : {
+      "comment" : "Go to Feed"
+    },
     "Go To Settings" : {
       "comment" : "Go To Settings"
     },
@@ -855,9 +875,6 @@
     },
     "Go To Today" : {
       "comment" : "Go To Today"
-    },
-    "Go to Feed" : {
-      "comment" : "Go to Feed"
     },
     "Grayscale Feed Icons" : {
       "comment" : "Grayscale Feed Icons"
@@ -895,14 +912,46 @@
     "How to Optimize iCloud Syncing" : {
       "comment" : "Help link"
     },
-    "IMAP Server" : {
-      "comment" : "IMAP host"
+    "https://fresh.rss.net/api/greader.php" : {
+      "comment" : "FreshRSS API Helper"
+    },
+    "iCloud" : {
+      "comment" : "iCloud Account",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud"
+          }
+        }
+      }
+    },
+    "iCloud auto-cleanup schedule updated." : {
+      "comment" : "iCloud schedule updated"
+    },
+    "iCloud Auto-Cleanup:" : {
+      "comment" : "iCloud auto cleanup picker in Accounts"
+    },
+    "iCloud Data Auto-Cleanup" : {
+      "comment" : "iCloud cleanup section"
+    },
+    "iCloud storage cleanup completed." : {
+      "comment" : "Cleanup phase text when completed"
+    },
+    "iCloud storage is already clean." : {
+      "comment" : "iCloud cleanup none deleted"
+    },
+    "iCloud Storage Stats" : {
+      "comment" : "iCloud Storage Stats window title"
     },
     "Image & Thumbnail Cache" : {
       "comment" : "Image cache storage row"
     },
     "Image Cache Size Limit" : {
       "comment" : "Image cache size limit picker"
+    },
+    "IMAP Server" : {
+      "comment" : "IMAP host"
     },
     "Import Email (.eml)…" : {
       "comment" : "Command\nMenu item"
@@ -969,14 +1018,14 @@
     "Last Article" : {
       "comment" : "Last Article Date"
     },
+    "Last iCloud Cleanup" : {
+      "comment" : "Last iCloud cleanup label"
+    },
     "Last Response" : {
       "comment" : "Last HTTP Response"
     },
     "Last Sync" : {
       "comment" : "Last mail sync row"
-    },
-    "Last iCloud Cleanup" : {
-      "comment" : "Last iCloud cleanup label"
     },
     "Layout" : {
       "comment" : "Layout"
@@ -1001,9 +1050,6 @@
         }
       }
     },
-    "Local Cache & Storage" : {
-      "comment" : "Local cache section"
-    },
     "Local accounts do not sync feeds across devices" : {
       "comment" : "Local Account",
       "localizations" : {
@@ -1017,6 +1063,9 @@
     },
     "Local accounts do not sync your feeds across devices." : {
       "comment" : "Local"
+    },
+    "Local Cache & Storage" : {
+      "comment" : "Local cache section"
     },
     "Mail Actions" : {
       "comment" : "IMAP actions section"
@@ -1045,6 +1094,18 @@
     "Mark Article Unread" : {
       "comment" : "Mark Article Unread"
     },
+    "Mark as Read" : {
+      "comment" : "Command"
+    },
+    "Mark as Starred" : {
+      "comment" : "Command"
+    },
+    "Mark as Unread" : {
+      "comment" : "Command"
+    },
+    "Mark as Unstarred" : {
+      "comment" : "Command"
+    },
     "Mark Below as Read" : {
       "comment" : "Command"
     },
@@ -1063,18 +1124,6 @@
     "Mark Unstarred" : {
       "comment" : "command"
     },
-    "Mark as Read" : {
-      "comment" : "Command"
-    },
-    "Mark as Starred" : {
-      "comment" : "Command"
-    },
-    "Mark as Unread" : {
-      "comment" : "Command"
-    },
-    "Mark as Unstarred" : {
-      "comment" : "Command"
-    },
     "Marked as Read" : {
       "comment" : "Accessibility announcement"
     },
@@ -1087,7 +1136,9 @@
     "Medium" : {
       "comment" : "Medium"
     },
-    "Menu: Go to Feed, Open Home Page, Copy Feed URL" : {},
+    "Menu: Go to Feed, Open Home Page, Copy Feed URL" : {
+
+    },
     "More" : {
       "comment" : "More"
     },
@@ -1169,14 +1220,14 @@
     "No Activity Logged" : {
       "comment" : "Activity log empty state"
     },
-    "No Errors Logged" : {
-      "comment" : "Error log empty state"
-    },
     "No current activity." : {
       "comment" : "Current Activity empty state"
     },
     "No dinosaurs" : {
       "comment" : "No dinosaurs footer text."
+    },
+    "No Errors Logged" : {
+      "comment" : "Error log empty state"
     },
     "No expired articles in Trash." : {
       "comment" : "No expired trash"
@@ -1190,12 +1241,12 @@
     "Notifications" : {
       "comment" : "Notifications"
     },
+    "Notifications are not enabled" : {
+      "comment" : "Notifications are not enabled."
+    },
     "Notifications Disabled" : {
       "comment" : "A title for a view that displays a message that notifications are disabled.",
       "isCommentAutoGenerated" : true
-    },
-    "Notifications are not enabled" : {
-      "comment" : "Notifications are not enabled."
     },
     "Notifications need to be enabled in the Settings app." : {
       "comment" : "Notifications need to be enabled in the Settings app."
@@ -1229,8 +1280,17 @@
     "Open Home Page" : {
       "comment" : "Command"
     },
+    "Open in Browser" : {
+      "comment" : "Command"
+    },
     "Open In Browser" : {
       "comment" : "Open In Browser"
+    },
+    "Open in Browser in Background" : {
+      "comment" : "Open in Browser in Background menu item title"
+    },
+    "Open in Browser in Foreground" : {
+      "comment" : "Open in Browser in Foreground menu item title"
     },
     "Open Links in Read" : {
       "comment" : "Open Links in Read"
@@ -1258,15 +1318,6 @@
     },
     "Open Themes Gallery" : {
       "comment" : "Open Themes Gallery"
-    },
-    "Open in Browser" : {
-      "comment" : "Command"
-    },
-    "Open in Browser in Background" : {
-      "comment" : "Open in Browser in Background menu item title"
-    },
-    "Open in Browser in Foreground" : {
-      "comment" : "Open in Browser in Foreground menu item title"
     },
     "Overwrite" : {
       "comment" : "Overwrite"
@@ -1307,7 +1358,7 @@
     "Processing - Reader View" : {
       "comment" : "Processing - Reader View"
     },
-    "Pulls newsletters locally via IMAP into a unified Newsletters feed and syncs articles across your devices with iCloud. Your app password is stored securely in Keychain." : {
+    "Pulls newsletters locally via IMAP into a unified Newsletters feed and syncs articles across your devices with iCloud. Spaces, tabs, and line breaks pasted into Email Address or App Password are automatically stripped." : {
       "comment" : "IMAP footer"
     },
     "Purge Expired Trash Now" : {
@@ -1316,11 +1367,20 @@
     "Read" : {
       "comment" : "Read row label"
     },
+    "Read article retention updated." : {
+      "comment" : "Read retention updated"
+    },
     "Read Articles Filter" : {
       "comment" : "Read Articles Filter"
     },
     "Read Content Deleted" : {
       "comment" : "Cleanup stat row label"
+    },
+    "read content record" : {
+      "comment" : "Singular label for read content records"
+    },
+    "read content records" : {
+      "comment" : "Plural label for read content records"
     },
     "Read Help" : {
       "comment" : "Read Help"
@@ -1333,9 +1393,6 @@
     },
     "Read Later account preference saved." : {
       "comment" : "Read later account saved"
-    },
-    "Read article retention updated." : {
-      "comment" : "Read retention updated"
     },
     "Read will use your iCloud account to sync your subscriptions across your Mac and iOS devices." : {
       "comment" : "iCloud"
@@ -1370,11 +1427,11 @@
     "Rename" : {
       "comment" : "Command"
     },
-    "Rename %@ to:" : {
-      "comment" : "Rename sheet"
-    },
     "Rename “%@”" : {
       "comment" : "Rename feed"
+    },
+    "Rename %@ to:" : {
+      "comment" : "Rename sheet"
     },
     "Reset Cursor" : {
       "comment" : "Reset cursor confirm button"
@@ -1451,14 +1508,14 @@
     "See first unread article" : {
       "comment" : "First Unread"
     },
+    "Select “%@” in Sidebar" : {
+      "comment" : "Command"
+    },
     "Select Next Down" : {
       "comment" : "Select Next Down"
     },
     "Select Next Up" : {
       "comment" : "Select Next Up"
-    },
-    "Select “%@” in Sidebar" : {
-      "comment" : "Command"
     },
     "Selected - Filter Read Articles" : {
       "comment" : "Selected - Filter Read Articles"
@@ -1518,11 +1575,17 @@
     "Show All Unread" : {
       "comment" : "Show All Unread"
     },
+    "Show dot" : {
+      "comment" : "Unread Counts setting: show a dot instead of the number of unread articles"
+    },
     "Show Feed Article" : {
       "comment" : "Show Feed Article"
     },
     "Show Feed Icons" : {
       "comment" : "Show Feed Icons"
+    },
+    "Show feeds that haven’t updated in…" : {
+      "comment" : "Show stale feeds text"
     },
     "Show Previews in Context Menus" : {
       "comment" : "Show Previews in Context Menus"
@@ -1554,12 +1617,6 @@
     "Show Website" : {
       "comment" : "Show Website"
     },
-    "Show dot" : {
-      "comment" : "Unread Counts setting: show a dot instead of the number of unread articles"
-    },
-    "Show feeds that haven’t updated in…" : {
-      "comment" : "Show stale feeds text"
-    },
     "Shows current activity" : {
       "comment" : "Current Activity accessibility hint"
     },
@@ -1568,9 +1625,6 @@
     },
     "Sidebar" : {
       "comment" : "Sidebar"
-    },
-    "Sign Up Here" : {
-      "comment" : "Sign Up"
     },
     "Sign in to your BazQux account and sync your feeds across your devices. Your username and password will be encrypted and stored in Keychain.\n\nDon’t have a BazQux account?" : {
       "comment" : "BazQux"
@@ -1608,6 +1662,9 @@
     "Sign in to your The Old Reader account." : {
       "comment" : "The Old Reader"
     },
+    "Sign Up Here" : {
+      "comment" : "Sign Up"
+    },
     "Small" : {
       "comment" : "Small"
     },
@@ -1644,20 +1701,11 @@
     "Storage & Cache" : {
       "comment" : "Preferences\nStorage & Cache settings title"
     },
-    "Swipe Between Articles" : {
-      "comment" : "Swipe Between Articles"
-    },
     "Swipe a feed to show the action menu and delete button." : {
       "comment" : "Dinosaurs swipe hint."
     },
-    "Sync Content of Unread Articles" : {
-      "comment" : "Sync Content of Unread Articles"
-    },
-    "Sync Newsletters Now" : {
-      "comment" : "Sync now"
-    },
-    "Sync Period" : {
-      "comment" : "IMAP sync period picker"
+    "Swipe Between Articles" : {
+      "comment" : "Swipe Between Articles"
     },
     "Sync content of unread articles" : {
       "localizations" : {
@@ -1669,8 +1717,17 @@
         }
       }
     },
+    "Sync Content of Unread Articles" : {
+      "comment" : "Sync Content of Unread Articles"
+    },
     "Sync cursor reset. The next sync will re-fetch messages within the selected sync period." : {
       "comment" : "Cursor reset"
+    },
+    "Sync Newsletters Now" : {
+      "comment" : "Sync now"
+    },
+    "Sync Period" : {
+      "comment" : "IMAP sync period picker"
     },
     "Synced %d new newsletter articles." : {
       "comment" : "Sync finished"
@@ -1795,6 +1852,40 @@
     "Timeline Separator" : {
       "comment" : "Toolbar item"
     },
+    "timeline.column.starred" : {
+      "comment" : "Timeline column and sort field name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starred"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Destacados"
+          }
+        }
+      }
+    },
+    "timeline.column.unread" : {
+      "comment" : "Timeline column and sort field name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No leídos"
+          }
+        }
+      }
+    },
     "Title" : {
       "comment" : "Timeline column header",
       "localizations" : {
@@ -1878,26 +1969,32 @@
         }
       }
     },
-    "URL" : {
-      "comment" : "Label for a feed URL"
-    },
     "Unable to Add Feed" : {
       "comment" : "Feed finder"
     },
     "Unknown" : {
       "comment" : "Unknown Value"
     },
+    "unread" : {
+      "comment" : "Unread label for accessibility"
+    },
     "Unread" : {
       "comment" : "Unread"
+    },
+    "Unread article retention updated." : {
+      "comment" : "Unread retention updated"
     },
     "Unread Content Deleted" : {
       "comment" : "Cleanup stat row label"
     },
+    "unread content record" : {
+      "comment" : "Singular label for unread content records"
+    },
+    "unread content records" : {
+      "comment" : "Plural label for unread content records"
+    },
     "Unread Counts" : {
       "comment" : "Unread Counts"
-    },
-    "Unread article retention updated." : {
-      "comment" : "Unread retention updated"
     },
     "Unrecognized account type." : {
       "comment" : "Bad account type"
@@ -1931,6 +2028,9 @@
     },
     "Updating…" : {
       "comment" : "Updating…"
+    },
+    "URL" : {
+      "comment" : "Label for a feed URL"
     },
     "Use iCloud" : {
       "comment" : "Use iCloud button"
@@ -2022,93 +2122,6 @@
           }
         }
       }
-    },
-    "^[%lld folder](inflect: true), ^[%lld feed](inflect: true)" : {
-      "comment" : "Status bar: number of folders and feeds"
-    },
-    "from cache" : {
-      "comment" : "Activity log — appended when a download was served from cache instead of the network"
-    },
-    "https://fresh.rss.net/api/greader.php" : {
-      "comment" : "FreshRSS API Helper"
-    },
-    "iCloud" : {
-      "comment" : "iCloud Account",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud"
-          }
-        }
-      }
-    },
-    "iCloud Auto-Cleanup:" : {
-      "comment" : "iCloud auto cleanup picker in Accounts"
-    },
-    "iCloud Data Auto-Cleanup" : {
-      "comment" : "iCloud cleanup section"
-    },
-    "iCloud Storage Stats" : {
-      "comment" : "iCloud Storage Stats window title"
-    },
-    "iCloud auto-cleanup schedule updated." : {
-      "comment" : "iCloud schedule updated"
-    },
-    "iCloud storage cleanup completed." : {
-      "comment" : "Cleanup phase text when completed"
-    },
-    "iCloud storage is already clean." : {
-      "comment" : "iCloud cleanup none deleted"
-    },
-    "read content record" : {
-      "comment" : "Singular label for read content records"
-    },
-    "read content records" : {
-      "comment" : "Plural label for read content records"
-    },
-    "timeline.column.starred" : {
-      "comment" : "Timeline column and sort field name",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Starred"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Destacados"
-          }
-        }
-      }
-    },
-    "timeline.column.unread" : {
-      "comment" : "Timeline column and sort field name",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unread"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No leídos"
-          }
-        }
-      }
-    },
-    "unread" : {
-      "comment" : "Unread label for accessibility"
-    },
-    "unread content record" : {
-      "comment" : "Singular label for unread content records"
-    },
-    "unread content records" : {
-      "comment" : "Plural label for unread content records"
     }
   },
   "version" : "1.1"

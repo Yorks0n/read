@@ -36,10 +36,16 @@ import Foundation
 	public static let dataFolder: URL = {
 
 #if os(macOS)
-		var dataFolder = try! FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-		dataFolder = dataFolder.appendingPathComponent(appName)
+		let appSupport = try! FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+		let dataFolder = appSupport.appendingPathComponent(appName)
+		let legacyFolder = appSupport.appendingPathComponent("NetNewsWire")
+		if appName != "NetNewsWire",
+		   !FileManager.default.fileExists(atPath: dataFolder.path),
+		   FileManager.default.fileExists(atPath: legacyFolder.path) {
+			try? FileManager.default.moveItem(at: legacyFolder, to: dataFolder)
+		}
 #elseif os(iOS)
-		var dataFolder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+		let dataFolder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
 #endif
 
 		createFolderIfNecessary(dataFolder)

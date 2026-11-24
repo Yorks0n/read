@@ -29,6 +29,7 @@ final class ArticleExtractorButton: NSButton {
 	var buttonState: ArticleExtractorButtonState = .off {
 		didSet {
 			if buttonState != oldValue {
+				Motion.crossfade(self, duration: Motion.micro)
 				switch buttonState {
 				case .error:
 					progressIndicator.stopAnimation(nil)

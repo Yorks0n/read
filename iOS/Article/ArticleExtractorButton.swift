@@ -27,23 +27,32 @@ final class ArticleExtractorButton: UIButton {
 	// Re-assert the visuals even when the state hasn't changed, so a stale button self-heals.
 	var buttonState: ArticleExtractorButtonState = .off {
 		didSet {
-			switch buttonState {
-			case .error:
-				activityIndicator.stopAnimating()
-				isUserInteractionEnabled = true
-				setImage(Assets.Images.articleExtractorError, for: .normal)
-			case .animated:
-				setImage(nil, for: .normal)
-				activityIndicator.startAnimating()
-				isUserInteractionEnabled = false
-			case .on:
-				activityIndicator.stopAnimating()
-				isUserInteractionEnabled = true
-				setImage(Assets.Images.articleExtractorOn, for: .normal)
-			case .off:
-				activityIndicator.stopAnimating()
-				isUserInteractionEnabled = true
-				setImage(Assets.Images.articleExtractorOff, for: .normal)
+			let shouldTransition = buttonState != oldValue && window != nil
+			let applyState = {
+				switch self.buttonState {
+				case .error:
+					self.activityIndicator.stopAnimating()
+					self.isUserInteractionEnabled = true
+					self.setImage(Assets.Images.articleExtractorError, for: .normal)
+				case .animated:
+					self.setImage(nil, for: .normal)
+					self.activityIndicator.startAnimating()
+					self.isUserInteractionEnabled = false
+				case .on:
+					self.activityIndicator.stopAnimating()
+					self.isUserInteractionEnabled = true
+					self.setImage(Assets.Images.articleExtractorOn, for: .normal)
+				case .off:
+					self.activityIndicator.stopAnimating()
+					self.isUserInteractionEnabled = true
+					self.setImage(Assets.Images.articleExtractorOff, for: .normal)
+				}
+			}
+
+			if shouldTransition {
+				Motion.crossDissolve(self, duration: Motion.micro, animations: applyState)
+			} else {
+				applyState()
 			}
 		}
 	}

@@ -33,6 +33,7 @@ final class ArticleViewController: UIViewController {
 	private var pageViewController: UIPageViewController!
 	private var isPageTransitionInProgress = false
 	private var pendingSetViewController: WebViewController?
+	private var pendingNavigationDirection: UIPageViewController.NavigationDirection?
 
 	private var currentWebViewController: WebViewController? {
 		return pageViewController?.viewControllers?.first as? WebViewController
@@ -70,24 +71,60 @@ final class ArticleViewController: UIViewController {
 				restoreScrollPosition = nil
 			}
 
+			let navigationDirection = pendingNavigationDirection
+			pendingNavigationDirection = nil
+
 			if let controller = currentWebViewController, controller.article != article {
-				controller.setArticle(article)
-				if isPageTransitionInProgress {
-					// Calling setViewControllers during an active page transition trips a UIPageViewController
-					// internal assertion (NSInternalInconsistencyException) and crashes the app. Stash the
-					// controller and flush it from didFinishAnimating once the transition has ended.
-					pendingSetViewController = controller
+				let canAnimatePageTurn = navigationDirection != nil
+					&& oldValue != nil
+					&& article != nil
+					&& !isPageTransitionInProgress
+					&& !Motion.reduceMotion
+					&& isViewLoaded
+					&& view.window != nil
+
+				if canAnimatePageTurn, let direction = navigationDirection {
+					let nextController = createWebViewController(article, updateView: true)
+					isPageTransitionInProgress = true
+					let previousController = controller
+					pageViewController.setViewControllers([nextController], direction: direction, animated: true) { [weak self] _ in
+						guard let self else {
+							return
+						}
+						self.isPageTransitionInProgress = false
+						previousController.stopWebViewActivity()
+						if let pending = self.pendingSetViewController {
+							self.pendingSetViewController = nil
+							DispatchQueue.main.async {
+								if self.isPageTransitionInProgress {
+									self.pendingSetViewController = pending
+								} else {
+									self.pageViewController.setViewControllers([pending], direction: .forward, animated: false, completion: nil)
+									self.syncArticleExtractorButtonState()
+								}
+							}
+						}
+						self.syncArticleExtractorButtonState()
+					}
 				} else {
-					DispatchQueue.main.async {
-						// You have to set the view controller to clear out the UIPageViewController child controller cache.
-						// You also have to do it in an async call or you will get a strange assertion error.
-						// Re-check the transition state: a user swipe between enqueue and execution can flip
-						// isPageTransitionInProgress to true, and calling setViewControllers then would crash.
-						if self.isPageTransitionInProgress {
-							self.pendingSetViewController = controller
-						} else {
-							self.pageViewController.setViewControllers([controller], direction: .forward, animated: false, completion: nil)
-							self.syncArticleExtractorButtonState()
+					controller.setArticle(article)
+					if isPageTransitionInProgress {
+						// Calling setViewControllers during an active page transition trips a UIPageViewController
+						// internal assertion (NSInternalInconsistencyException) and crashes the app. Stash the
+						// controller and flush it from didFinishAnimating once the transition has ended.
+						pendingSetViewController = controller
+					} else {
+						DispatchQueue.main.async {
+							// You have to set the view controller to clear out the UIPageViewController child controller cache.
+							// You also have to do it in an async call or you will get a strange assertion error.
+							// Re-check the transition state: a user swipe between enqueue and execution can flip
+							// isPageTransitionInProgress to true, and calling setViewControllers then would crash.
+							if self.isPageTransitionInProgress {
+								self.pendingSetViewController = controller
+							} else {
+								self.pageViewController.setViewControllers([controller], direction: .forward, animated: false, completion: nil)
+								self.syncArticleExtractorButtonState()
+							}
 						}
 					}
 				}
@@ -308,21 +345,33 @@ final class ArticleViewController: UIViewController {
 		articleExtractorButton.isEnabled = permalinkPresent && !AppDefaults.isDeveloperBuild
 		actionBarButtonItem.isEnabled = permalinkPresent
 
+		let newReadImage = article.status.read ? Assets.Images.circleOpen : Assets.Images.circleClosed
+		if readBarButtonItem.image !== newReadImage {
+			if Motion.reduceMotion {
+				readBarButtonItem.image = newReadImage
+			} else {
+				readBarButtonItem.setSymbolImage(newReadImage, contentTransition: .replace)
+			}
+		}
 		if article.status.read {
-			readBarButtonItem.image = Assets.Images.circleOpen
 			readBarButtonItem.isEnabled = article.isAvailableToMarkUnread
 			readBarButtonItem.accLabelText = NSLocalizedString("Mark Article Unread", comment: "Mark Article Unread")
 		} else {
-			readBarButtonItem.image = Assets.Images.circleClosed
 			readBarButtonItem.isEnabled = true
 			readBarButtonItem.accLabelText = NSLocalizedString("Selected - Mark Article Unread", comment: "Selected - Mark Article Unread")
 		}
 
+		let newStarImage = article.status.starred ? Assets.Images.starClosed : Assets.Images.starOpen
+		if starBarButtonItem.image !== newStarImage {
+			if Motion.reduceMotion {
+				starBarButtonItem.image = newStarImage
+			} else {
+				starBarButtonItem.setSymbolImage(newStarImage, contentTransition: .replace)
+			}
+		}
 		if article.status.starred {
-			starBarButtonItem.image = Assets.Images.starClosed
 			starBarButtonItem.accLabelText = NSLocalizedString("Selected - Star Article", comment: "Selected - Star Article")
 		} else {
-			starBarButtonItem.image = Assets.Images.starOpen
 			starBarButtonItem.accLabelText = NSLocalizedString("Star Article", comment: "Star Article")
 		}
 	}
@@ -376,26 +425,35 @@ final class ArticleViewController: UIViewController {
 	}
 
 	@IBAction func toggleArticleExtractor(_ sender: Any) {
+		Haptics.impact(.soft)
 		currentWebViewController?.toggleArticleExtractor()
 	}
 
 	@IBAction func nextUnread(_ sender: Any) {
+		Haptics.selection()
+		pendingNavigationDirection = .forward
 		coordinator.selectNextUnread()
 	}
 
 	@IBAction func prevArticle(_ sender: Any) {
+		Haptics.selection()
+		pendingNavigationDirection = .reverse
 		coordinator.selectPrevArticle()
 	}
 
 	@IBAction func nextArticle(_ sender: Any) {
+		Haptics.selection()
+		pendingNavigationDirection = .forward
 		coordinator.selectNextArticle()
 	}
 
 	@IBAction func toggleRead(_ sender: Any) {
+		Haptics.selection()
 		coordinator.toggleReadForCurrentArticle()
 	}
 
 	@IBAction func toggleStar(_ sender: Any) {
+		Haptics.impact(.light)
 		coordinator.toggleStarredForCurrentArticle()
 	}
 
@@ -404,7 +462,12 @@ final class ArticleViewController: UIViewController {
 	}
 
 	@objc func toggleReaderView(_ sender: Any?) {
+		Haptics.impact(.soft)
 		currentWebViewController?.toggleArticleExtractor()
+	}
+
+	func setPendingNavigationDirection(_ direction: UIPageViewController.NavigationDirection) {
+		pendingNavigationDirection = direction
 	}
 
 	// MARK: Keyboard Shortcuts
