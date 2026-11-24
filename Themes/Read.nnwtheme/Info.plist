@@ -12,5 +12,7 @@
 	<string>Read</string>
 	<key>Version</key>
 	<integer>1</integer>
+	<key>CFBundleIdentifier</key>
+	<string>com.yorks0n.Rillink.theme.read</string>
 </dict>
 </plist>

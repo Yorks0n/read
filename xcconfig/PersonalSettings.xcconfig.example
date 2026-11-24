@@ -7,5 +7,6 @@ CODE_SIGN_IDENTITY[sdk=iphonesimulator*] = Apple Development
 DEVELOPMENT_TEAM = <Your Apple Development Team ID>
 CODE_SIGN_STYLE = Automatic
 ORGANIZATION_IDENTIFIER = <Your Domain Name Reversed, e.g. com.example>
-DEVELOPER_ENTITLEMENTS = -personal
+DEVELOPER_ENTITLEMENTS[config=Debug] = -personal
+DEVELOPER_ENTITLEMENTS[config=Release] =
 PROVISIONING_PROFILE_SPECIFIER =

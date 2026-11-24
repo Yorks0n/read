@@ -38,11 +38,14 @@ import Foundation
 #if os(macOS)
 		let appSupport = try! FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
 		let dataFolder = appSupport.appendingPathComponent(appName)
-		let legacyFolder = appSupport.appendingPathComponent("NetNewsWire")
-		if appName != "NetNewsWire",
-		   !FileManager.default.fileExists(atPath: dataFolder.path),
-		   FileManager.default.fileExists(atPath: legacyFolder.path) {
-			try? FileManager.default.moveItem(at: legacyFolder, to: dataFolder)
+		if !FileManager.default.fileExists(atPath: dataFolder.path) {
+			for legacyName in ["Read", "NetNewsWire"] where appName != legacyName {
+				let legacyFolder = appSupport.appendingPathComponent(legacyName)
+				if FileManager.default.fileExists(atPath: legacyFolder.path) {
+					try? FileManager.default.moveItem(at: legacyFolder, to: dataFolder)
+					break
+				}
+			}
 		}
 #elseif os(iOS)
 		let dataFolder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!

@@ -21,7 +21,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleDisplayName</key>
-	<string>Read</string>
+	<string>Rillink</string>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
@@ -37,6 +37,7 @@
 			<string>RSS Feed</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>rillink</string>
 				<string>netnewswire</string>
 				<string>feed</string>
 				<string>feeds</string>
@@ -58,11 +59,11 @@
 		<true/>
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Read communicates with other apps on your Mac when you choose to share an article.</string>
+	<string>Rillink communicates with other apps on your Mac when you choose to share an article.</string>
 	<key>NSAppleScriptEnabled</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Modified from NetNewsWire (MIT). Copyright © 2002-2026 Brent Simmons &amp; Read contributors.</string>
+	<string>Modified from NetNewsWire (MIT). Copyright © 2002-2026 Brent Simmons &amp; Rillink contributors.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
@@ -76,9 +77,9 @@
 	<key>OrganizationIdentifier</key>
 	<string>$(ORGANIZATION_IDENTIFIER)</string>
 	<key>UserAgent</key>
-	<string>Read (RSS Reader; https://github.com/Yorks0n/read)</string>
+	<string>Rillink (RSS Reader; https://github.com/Yorks0n/read)</string>
 	<key>UserAgentExtended</key>
-	<string>Read (RSS Reader; https://github.com/Yorks0n/read; [platform]; [version] ([build]))</string>
+	<string>Rillink (RSS Reader; https://github.com/Yorks0n/read; [platform]; [version] ([build]))</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -87,7 +88,9 @@
 				<string>nnwtheme</string>
 			</array>
 			<key>CFBundleTypeName</key>
-			<string>Read Theme</string>
+			<string>Rillink Theme</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSItemContentTypes</key>
@@ -123,7 +126,7 @@
 				<string>com.apple.package</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Read Theme</string>
+			<string>Rillink Theme</string>
 			<key>UTTypeIconFiles</key>
 			<array/>
 			<key>UTTypeIdentifier</key>

@@ -12,5 +12,7 @@
 	<string>Justin Reeves</string>
 	<key>Version</key>
 	<integer>1</integer>
+	<key>CFBundleIdentifier</key>
+	<string>com.yorks0n.Rillink.theme.tiqoe-dark</string>
 </dict>
 </plist>

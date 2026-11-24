@@ -54,7 +54,7 @@ private extension AboutWindowController {
 		appIconImageView.image = NSApp.applicationIconImage
 
 		// App Title
-		appTitleLabel.stringValue = "Read"
+		appTitleLabel.stringValue = "Rillink"
 
 		// Version
 		let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"

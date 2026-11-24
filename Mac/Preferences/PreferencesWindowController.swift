@@ -14,6 +14,7 @@ private struct PreferencesToolbarItemSpec {
 	let identifier: NSToolbarItem.Identifier
 	let name: String
 	let image: NSImage?
+	let preferredHeight: CGFloat?
 	let makeViewController: @MainActor () -> NSViewController
 }
 
@@ -25,6 +26,7 @@ private final class PreferencesHostingViewController<Content: View>: NSHostingCo
 		self.initialContentSize = preferredSize
 		super.init(rootView: rootView)
 		self.sizingOptions = []
+		self.preferredContentSize = preferredSize
 	}
 
 	@MainActor @preconcurrency required dynamic init?(coder: NSCoder) {
@@ -34,54 +36,60 @@ private final class PreferencesHostingViewController<Content: View>: NSHostingCo
 	override func viewDidLoad() {
 		super.viewDidLoad()
 		view.frame = NSRect(origin: .zero, size: initialContentSize)
-		view.autoresizingMask = [.width, .height]
 	}
 }
 
 final class PreferencesWindowController: NSWindowController, NSToolbarDelegate {
 
 	private static let minimumWindowWidth = CGFloat(740.0) // Wide enough to display all 7 toolbar tabs without overflow
-	private static let defaultSwiftUIPaneHeight = CGFloat(600.0)
+	private static let defaultSwiftUIPaneHeight = CGFloat(560.0)
 	private var viewControllers = [NSToolbarItem.Identifier: NSViewController]()
 	private var preferredHeights = [NSToolbarItem.Identifier: CGFloat]()
 	private let toolbarItemSpecs = [
 		PreferencesToolbarItemSpec(identifier: NSToolbarItem.Identifier("General"),
 								   name: NSLocalizedString("General", comment: "Preferences"),
 								   image: Assets.Images.preferencesToolbarGeneral,
+								   preferredHeight: nil,
 								   makeViewController: { GeneralPreferencesViewController() }),
 		PreferencesToolbarItemSpec(identifier: NSToolbarItem.Identifier("Appearance"),
 								   name: NSLocalizedString("Appearance", comment: "Preferences"),
 								   image: Assets.Images.preferencesToolbarAppearance,
+								   preferredHeight: nil,
 								   makeViewController: { AppearancePreferencesViewController() }),
 		PreferencesToolbarItemSpec(identifier: NSToolbarItem.Identifier("Timeline"),
 								   name: NSLocalizedString("Timeline", comment: "Timeline"),
 								   image: Assets.Images.preferencesToolbarTimeline,
+								   preferredHeight: nil,
 								   makeViewController: { TimelinePreferencesViewController() }),
 		PreferencesToolbarItemSpec(identifier: NSToolbarItem.Identifier("Accounts"),
 								   name: NSLocalizedString("Accounts", comment: "Preferences"),
 								   image: Assets.Images.preferencesToolbarAccounts,
+								   preferredHeight: 480.0,
 								   makeViewController: { AccountsPreferencesViewController() }),
 		PreferencesToolbarItemSpec(identifier: NSToolbarItem.Identifier("Newsletters"),
 								   name: NSLocalizedString("Read Later & Mail", comment: "Preferences"),
 								   image: NSImage(systemSymbolName: "envelope.badge", accessibilityDescription: "Read Later & Mail"),
+								   preferredHeight: 560.0,
 								   makeViewController: {
 									   PreferencesHostingViewController(
 										   rootView: IMAPNewsletterSettingsView(),
-										   preferredSize: NSSize(width: PreferencesWindowController.minimumWindowWidth, height: 640)
+										   preferredSize: NSSize(width: PreferencesWindowController.minimumWindowWidth, height: 560.0)
 									   )
 								   }),
 		PreferencesToolbarItemSpec(identifier: NSToolbarItem.Identifier("Storage"),
 								   name: NSLocalizedString("Storage & Cache", comment: "Preferences"),
 								   image: NSImage(systemSymbolName: "internaldrive", accessibilityDescription: "Storage & Cache"),
+								   preferredHeight: 560.0,
 								   makeViewController: {
 									   PreferencesHostingViewController(
 										   rootView: StorageAndCacheSettingsView(),
-										   preferredSize: NSSize(width: PreferencesWindowController.minimumWindowWidth, height: 620)
+										   preferredSize: NSSize(width: PreferencesWindowController.minimumWindowWidth, height: 560.0)
 									   )
 								   }),
 		PreferencesToolbarItemSpec(identifier: NSToolbarItem.Identifier("Advanced"),
 								   name: NSLocalizedString("Advanced", comment: "Preferences"),
 								   image: Assets.Images.preferencesToolbarAdvanced,
+								   preferredHeight: nil,
 								   makeViewController: { AdvancedPreferencesViewController() })
 	]
 
@@ -167,28 +175,41 @@ private extension PreferencesWindowController {
 		}
 
 		let newViewController = viewController(for: toolbarItemSpec)
-		if newViewController.view == currentView {
+		let newView = newViewController.view
+		if newView == currentView {
 			return
 		}
 
-		newViewController.view.nextResponder = newViewController
+		newView.nextResponder = newViewController
 		newViewController.nextResponder = contentView
 
 		window.title = toolbarItemSpec.name
 
-		let targetHeight = resolvedPreferredHeight(for: toolbarItemSpec, view: newViewController.view)
-		resizeWindow(toFitView: newViewController.view, targetHeight: targetHeight)
+		let targetHeight = resolvedPreferredHeight(for: toolbarItemSpec, view: newView)
 
 		if let currentView {
-			contentView.replaceSubview(currentView, with: newViewController.view)
-		} else {
-			contentView.addSubview(newViewController.view)
+			currentView.removeFromSuperview()
 		}
 
-		newViewController.view.frame = contentView.bounds
-		newViewController.view.autoresizingMask = [.width, .height]
+		resizeWindow(toFitView: newView, targetHeight: targetHeight)
 
-		window.makeFirstResponder(newViewController.view)
+		newView.translatesAutoresizingMaskIntoConstraints = false
+		contentView.addSubview(newView)
+		var constraints = [
+			newView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+			newView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+			newView.topAnchor.constraint(equalTo: contentView.topAnchor)
+		]
+		if toolbarItemSpec.preferredHeight != nil {
+			constraints.append(newView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor))
+		} else {
+			let bottomConstraint = newView.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor)
+			bottomConstraint.priority = .defaultHigh
+			constraints.append(bottomConstraint)
+		}
+		NSLayoutConstraint.activate(constraints)
+
+		window.makeFirstResponder(newView)
 	}
 
 	func viewController(for toolbarItemSpec: PreferencesToolbarItemSpec) -> NSViewController {
@@ -202,6 +223,9 @@ private extension PreferencesWindowController {
 	}
 
 	func resolvedPreferredHeight(for spec: PreferencesToolbarItemSpec, view: NSView) -> CGFloat {
+		if let explicitHeight = spec.preferredHeight {
+			return explicitHeight
+		}
 		if let cached = preferredHeights[spec.identifier], cached > 0 {
 			return cached
 		}
@@ -217,41 +241,30 @@ private extension PreferencesWindowController {
 	}
 
 	func resizeWindow(toFitView view: NSView, targetHeight: CGFloat) {
-		guard let window, let contentView = window.contentView else {
+		guard let window else {
 			return
 		}
 
-		let viewFrame = view.frame
-		let windowFrame = window.frame
-		let contentViewFrame = contentView.frame
-		let chromeHeight = windowFrame.height - contentViewFrame.height
+		let currentWindowFrame = window.frame
+		let currentContentRect = window.contentRect(forFrameRect: currentWindowFrame)
+		let chromeHeight = currentWindowFrame.height - currentContentRect.height
 
 		let visibleScreenFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
 		let maxContentHeight = visibleScreenFrame.map { max(320.0, $0.height - chromeHeight - 40.0) } ?? targetHeight
 		let clampedContentHeight = min(targetHeight, maxContentHeight)
 
-		let windowWidth = max(Self.minimumWindowWidth, windowFrame.width, viewFrame.width)
-		let deltaHeight = contentViewFrame.height - clampedContentHeight
-		let heightForWindow = windowFrame.height - deltaHeight
-		var windowOriginY = windowFrame.minY + deltaHeight
+		let contentWidth = max(Self.minimumWindowWidth, currentContentRect.width)
+		let desiredContentRect = NSRect(origin: currentContentRect.origin, size: NSSize(width: contentWidth, height: clampedContentHeight))
+		var updatedWindowFrame = window.frameRect(forContentRect: desiredContentRect)
+		updatedWindowFrame.origin.x = currentWindowFrame.origin.x
+		updatedWindowFrame.origin.y = currentWindowFrame.maxY - updatedWindowFrame.height
+
 		if let visibleScreenFrame {
-			windowOriginY = max(visibleScreenFrame.minY + 16.0, min(windowOriginY, visibleScreenFrame.maxY - heightForWindow))
+			updatedWindowFrame.origin.y = max(visibleScreenFrame.minY + 16.0, min(updatedWindowFrame.origin.y, visibleScreenFrame.maxY - updatedWindowFrame.height))
 		}
 
-		var updatedWindowFrame = windowFrame
-		updatedWindowFrame.size.height = heightForWindow
-		updatedWindowFrame.origin.y = windowOriginY
-		updatedWindowFrame.size.width = windowWidth
-
-		let updatedViewFrame = NSRect(origin: .zero, size: NSSize(width: windowWidth, height: clampedContentHeight))
-		if viewFrame != updatedViewFrame {
-			view.frame = updatedViewFrame
-		}
-
-		if windowFrame != updatedWindowFrame {
-			contentView.alphaValue = 0.0
+		if currentWindowFrame != updatedWindowFrame {
 			window.setFrame(updatedWindowFrame, display: true, animate: true)
-			contentView.alphaValue = 1.0
 		}
 	}
 }

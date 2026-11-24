@@ -21,16 +21,15 @@ import RSCoreResources
 import RSWeb
 import Secrets
 import CrashReporter
-import Sparkle
 import Images
 import HTMLMetadata
 
-let appName = "Read"
+let appName = "Rillink"
 
 @MainActor var appDelegate: AppDelegate!
 
 @main
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSUserInterfaceValidations, UNUserNotificationCenterDelegate, UnreadCountProvider, SPUStandardUserDriverDelegate, SPUUpdaterDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSUserInterfaceValidations, UNUserNotificationCenterDelegate, UnreadCountProvider {
 
 	static private let logger = Logger(subsystem: Logger.nnwSubsystem, category: "AppDelegate")
 
@@ -102,7 +101,6 @@ let appName = "Read"
 	private var cloudKitStatsWindowController: CloudKitStatsWindowController?
 	private var accountStatsWindowController: AccountStatsWindowController?
 	private let appMovementMonitor: RSAppMovementMonitor
-	private var softwareUpdater: SPUUpdater?
 	private var crashReporter: PLCrashReporter?
 
 	private var themeImportPath: String?
@@ -830,7 +828,6 @@ let appName = "Read"
 	}
 
 	@IBAction func checkForUpdates(_ sender: Any?) {
-		softwareUpdater?.checkForUpdates()
 	}
 }
 

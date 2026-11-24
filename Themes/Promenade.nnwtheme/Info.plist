@@ -12,5 +12,7 @@
 	<string>Stuart Breckenridge</string>
 	<key>Version</key>
 	<integer>14</integer>
+	<key>CFBundleIdentifier</key>
+	<string>com.yorks0n.Rillink.theme.promenade</string>
 </dict>
 </plist>

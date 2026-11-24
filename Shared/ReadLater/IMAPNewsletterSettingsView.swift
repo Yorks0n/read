@@ -234,7 +234,7 @@ struct IMAPNewsletterSettingsView: View {
 			} header: {
 				Text(NSLocalizedString("Mail Filter & Sync Options", comment: "Filter section"))
 			} footer: {
-				Text(NSLocalizedString("Only emails received within the selected sync period are imported. Deleting or trashing newsletter articles in Read never deletes or modifies emails on your mail server.", comment: "Mail sync period & read-only deletion footer"))
+				Text(NSLocalizedString("Only emails received within the selected sync period are imported. Deleting or trashing newsletter articles in Rillink never deletes or modifies emails on your mail server.", comment: "Mail sync period & read-only deletion footer"))
 			}
 
 			// MARK: - Mail Actions

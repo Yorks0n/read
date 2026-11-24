@@ -37,7 +37,13 @@ public final class Folder: SidebarItem, Renamable, Container, Hashable {
 
 	static let untitledName = NSLocalizedString("Untitled ƒ", comment: "Folder name")
 	nonisolated public let folderID: Int // not saved: per-run only
-	public var externalID: String?
+	public var externalID: String? {
+		didSet {
+			if externalID != oldValue {
+				account?.structureDidChange()
+			}
+		}
+	}
 	static var incrementingID = 0
 
 	// MARK: - DisplayNameProvider

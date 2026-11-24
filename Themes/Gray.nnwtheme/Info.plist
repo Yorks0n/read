@@ -14,5 +14,7 @@
 	<integer>1</integer>
 	<key>grayscaleIcon</key>
 	<true/>
+	<key>CFBundleIdentifier</key>
+	<string>com.yorks0n.Rillink.theme.gray</string>
 </dict>
 </plist>

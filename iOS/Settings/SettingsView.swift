@@ -540,7 +540,7 @@ private enum SettingsSection {
 		case .cloudKitStats:
 			NSLocalizedString("iCloud Storage Stats", comment: "iCloud Storage Stats window title")
 		case .help:
-			NSLocalizedString("Read Help", comment: "Read Help")
+			NSLocalizedString("Rillink Help", comment: "Rillink Help")
 		case .forum:
 			NSLocalizedString("Discussions", comment: "Discussions")
 		case .themesGallery:
@@ -550,7 +550,7 @@ private enum SettingsSection {
 		case .bugTracker:
 			NSLocalizedString("Bug Tracker", comment: "Bug Tracker")
 		case .about:
-			NSLocalizedString("About Read", comment: "About Read")
+			NSLocalizedString("About Rillink", comment: "About Rillink")
 		}
 	}
 

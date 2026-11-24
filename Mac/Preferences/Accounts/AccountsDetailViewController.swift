@@ -29,6 +29,7 @@ final class AccountsDetailViewController: NSViewController {
 			self?.showCredentials()
 		}
 		let hostingView = NSHostingView(rootView: detailView)
+		hostingView.sizingOptions = []
 		self.view = hostingView
 	}
 

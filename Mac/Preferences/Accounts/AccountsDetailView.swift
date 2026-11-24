@@ -37,7 +37,8 @@ struct AccountsDetailView: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 0) {
+		ScrollView(.vertical) {
+			VStack(alignment: .leading, spacing: 0) {
 			Grid(alignment: .leading, verticalSpacing: 0) {
 				GridRow(alignment: .firstTextBaseline) {
 					Text("Type:")
@@ -115,6 +116,8 @@ struct AccountsDetailView: View {
 			}
 		}
 		.padding(20)
+		.frame(maxWidth: .infinity, alignment: .topLeading)
+		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 	}
 

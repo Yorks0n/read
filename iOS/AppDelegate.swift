@@ -441,10 +441,15 @@ private extension AppDelegate {
 // MARK: - Background Tasks
 
 private extension AppDelegate {
+	nonisolated static var feedRefreshTaskIdentifier: String {
+		let orgID = Bundle.main.object(forInfoDictionaryKey: "OrganizationIdentifier") as? String ?? "com.yorks0n"
+		return "\(orgID).Rillink.FeedRefresh"
+	}
+
 	/// Register all background tasks.
 	nonisolated func registerBackgroundTasks() {
 		// Register background feed refresh.
-		BGTaskScheduler.shared.register(forTaskWithIdentifier: "com.ranchero.NetNewsWire.FeedRefresh", using: nil) { task in
+		BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.feedRefreshTaskIdentifier, using: nil) { task in
 			self.performBackgroundFeedRefresh(with: task as! BGAppRefreshTask)
 		}
 	}
@@ -458,12 +463,12 @@ private extension AppDelegate {
 			let rawInterval = UserDefaults.standard.integer(forKey: "refreshInterval")
 			let interval = RefreshInterval(rawValue: rawInterval) ?? .every15Minutes
 			if interval == .manually {
-				BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: "com.ranchero.NetNewsWire.FeedRefresh")
+				BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.feedRefreshTaskIdentifier)
 				return
 			}
 			do {
 				let earliestBeginInterval = max(15 * 60, interval.inSeconds())
-				let request = BGAppRefreshTaskRequest(identifier: "com.ranchero.NetNewsWire.FeedRefresh")
+				let request = BGAppRefreshTaskRequest(identifier: Self.feedRefreshTaskIdentifier)
 				request.earliestBeginDate = Date(timeIntervalSinceNow: earliestBeginInterval)
 				try BGTaskScheduler.shared.submit(request)
 			} catch {

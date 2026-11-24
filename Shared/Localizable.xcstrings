@@ -76,8 +76,8 @@
         }
       }
     },
-    "About Read" : {
-      "comment" : "About Read"
+    "About Rillink" : {
+      "comment" : "About Rillink"
     },
     "Account" : {
       "comment" : "Account"
@@ -1271,7 +1271,7 @@
         }
       }
     },
-    "Only emails received within the selected sync period are imported. Deleting or trashing newsletter articles in Read never deletes or modifies emails on your mail server." : {
+    "Only emails received within the selected sync period are imported. Deleting or trashing newsletter articles in Rillink never deletes or modifies emails on your mail server." : {
       "comment" : "Mail sync period & read-only deletion footer"
     },
     "Open" : {
@@ -1382,9 +1382,6 @@
     "read content records" : {
       "comment" : "Plural label for read content records"
     },
-    "Read Help" : {
-      "comment" : "Read Help"
-    },
     "Read Later" : {
       "comment" : "Read Later feed name\nRead Later settings section"
     },
@@ -1393,9 +1390,6 @@
     },
     "Read Later account preference saved." : {
       "comment" : "Read later account saved"
-    },
-    "Read will use your iCloud account to sync your subscriptions across your Mac and iOS devices." : {
-      "comment" : "iCloud"
     },
     "Reader View" : {
       "comment" : "Reader View"
@@ -1447,6 +1441,12 @@
     },
     "Return to Previous Scan Results" : {
       "comment" : "Return to previous scan results button"
+    },
+    "Rillink Help" : {
+      "comment" : "Rillink Help"
+    },
+    "Rillink will use your iCloud account to sync your subscriptions across your Mac and iOS devices." : {
+      "comment" : "iCloud"
     },
     "Rows" : {
       "comment" : "Rows"
@@ -1905,6 +1905,7 @@
     },
     "To add an account to Read,\nclick its icon above.\n\nOr click the + button in the lower left." : {
       "comment" : "Add Account Explainer",
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1913,6 +1914,9 @@
           }
         }
       }
+    },
+    "To add an account to Rillink,\nclick its icon above.\n\nOr click the + button in the lower left." : {
+      "comment" : "Add Account Explainer"
     },
     "To enable notifications, open Notifications in System Preferences, then find Read in the list." : {
       "comment" : "To enable notifications, open Notifications in System Preferences, then find Read in the list."

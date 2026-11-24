@@ -65,7 +65,7 @@ final class ShareAddFeedViewController: UITableViewController, ShareFolderPicker
 	override func viewDidLoad() {
 		super.viewDidLoad()
 
-		title = "Read"
+		title = "Rillink"
 		let savedIndex = UserDefaults.standard.integer(forKey: Self.lastModeDefaultsKey)
 		modeSegmentedControl.selectedSegmentIndex = (savedIndex == 1) ? 1 : 0
 		modeSegmentedControl.addTarget(self, action: #selector(modeChanged(_:)), for: .valueChanged)

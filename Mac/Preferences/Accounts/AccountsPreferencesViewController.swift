@@ -309,19 +309,16 @@ private extension AccountsPreferencesViewController {
 			if sortedAccounts.count == 0 {
 				helpText = NSLocalizedString("Add an account by clicking the + button.", comment: "Add Account Explainer")
 			} else {
-				helpText = NSLocalizedString("To add an account to Read,\nclick its icon above.\n\nOr click the + button in the lower left.", comment: "Add Account Explainer")
+				helpText = NSLocalizedString("To add an account to Rillink,\nclick its icon above.\n\nOr click the + button in the lower left.", comment: "Add Account Explainer")
 			}
 
 			let textHostingController = NSHostingController(rootView:
 										AddAccountHelpView(delegate: addAccountDelegate, helpText: helpText))
+			textHostingController.sizingOptions = []
 			addChild(textHostingController)
 			textHostingController.view.translatesAutoresizingMaskIntoConstraints = false
 			detailView.addSubview(textHostingController.view)
-			detailView.addConstraints([
-										NSLayoutConstraint(item: textHostingController.view, attribute: .top, relatedBy: .equal, toItem: detailView, attribute: .top, multiplier: 1, constant: 1),
-										NSLayoutConstraint(item: textHostingController.view, attribute: .bottom, relatedBy: .equal, toItem: detailView, attribute: .bottom, multiplier: 1, constant: -deleteButton.frame.height),
-				NSLayoutConstraint(item: textHostingController.view, attribute: .width, relatedBy: .equal, toItem: detailView, attribute: .width, multiplier: 1, constant: 1)
-			])
+			detailView.addFullSizeConstraints(forSubview: textHostingController.view)
 
 		}
 	}

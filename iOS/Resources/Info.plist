@@ -10,7 +10,7 @@
 	<false/>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.ranchero.NetNewsWire.FeedRefresh</string>
+		<string>$(ORGANIZATION_IDENTIFIER).Rillink.FeedRefresh</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
@@ -21,7 +21,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleDisplayName</key>
-	<string>Read</string>
+	<string>Rillink</string>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
@@ -34,7 +34,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>com.ranchero.NetNewsWire-Evergreen.iOS.feed</string>
+			<string>$(ORGANIZATION_IDENTIFIER).Rillink.feed</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>feed</string>
@@ -45,9 +45,10 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>com.ranchero.NetNewsWire-Evergreen.iOS</string>
+			<string>$(ORGANIZATION_IDENTIFIER).Rillink</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>rillink</string>
 				<string>netnewswire</string>
 			</array>
 		</dict>
@@ -184,7 +185,7 @@
 				<string>com.apple.package</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Read Theme</string>
+			<string>Rillink Theme</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.ranchero.netnewswire.theme</string>
 			<key>UTTypeTagSpecification</key>
@@ -204,7 +205,7 @@
 				<string>nnwtheme</string>
 			</array>
 			<key>CFBundleTypeName</key>
-			<string>Read Theme</string>
+			<string>Rillink Theme</string>
 			<key>LSHandlerRank</key>
 			<string>Owner</string>
 			<key>CFBundleTypeRole</key>
@@ -220,8 +221,8 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
 	<key>UserAgent</key>
-	<string>Read (RSS Reader; https://github.com/Yorks0n/read)</string>
+	<string>Rillink (RSS Reader; https://github.com/Yorks0n/read)</string>
 	<key>UserAgentExtended</key>
-	<string>Read (RSS Reader; https://github.com/Yorks0n/read; [platform]; [version] ([build]))</string>
+	<string>Rillink (RSS Reader; https://github.com/Yorks0n/read; [platform]; [version] ([build]))</string>
 </dict>
 </plist>

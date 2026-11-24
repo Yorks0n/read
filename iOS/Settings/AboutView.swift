@@ -18,10 +18,10 @@ struct AboutView: View {
 					.frame(width: 100, height: 100)
 					.clipShape(RoundedRectangle(cornerRadius: 20))
 
-				Text(verbatim: "Read")
+				Text(verbatim: "Rillink")
 					.font(.largeTitle)
 
-				Text(verbatim: "Read \(Bundle.main.versionNumber) (build \(Bundle.main.buildNumber))")
+				Text(verbatim: "Rillink \(Bundle.main.versionNumber) (build \(Bundle.main.buildNumber))")
 					.foregroundStyle(.secondary)
 					.textSelection(.enabled)
 
@@ -52,7 +52,7 @@ struct AboutView: View {
 					Text("Built upon [NetNewsWire](https://github.com/Ranchero-Software/NetNewsWire) by Brent Simmons and contributors, and [FMDB](https://github.com/ccgus/fmdb) by [Flying Meat Software](http://flyingmeat.com/).")
 				}
 
-				Text(verbatim: "Copyright © 2002-2026 Brent Simmons & Read contributors")
+				Text(verbatim: "Copyright © 2002-2026 Brent Simmons & Rillink contributors")
 					.font(.caption)
 					.foregroundStyle(.secondary)
 					.padding(.bottom)

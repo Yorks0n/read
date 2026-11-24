@@ -47,13 +47,13 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 	private static let timelineMinimumHeight: CGFloat = 120
 	private static let sidebarMinimumWidth: CGFloat = 96
 	// Traffic lights + toggle sidebar button + macOS title/subtitle reservation + margins.
-	private static let collapsedSidebarToolbarBaseWidth: CGFloat = 288
+	private static let collapsedSidebarToolbarBaseWidth: CGFloat = 248
 	private static let toolbarItemApproximateWidth: CGFloat = 44
 	// Used for the timeline when column layout has no saved height.
 	private static let defaultColumnLayoutTimelineHeightFraction: CGFloat = 0.4
 	private static let sidebarHoldingPriority: Float = 260
 	private static let timelineHoldingPriority: Float = 255
-	private static let toolbarIdentifier = "MainWindowToolbar"
+	private static let toolbarIdentifier = "MainWindowToolbar2"
 	private var splitViewController: NSSplitViewController?
 	// Column layout only: the vertical split holding the timeline above the article view.
 	private var contentSplitViewController: NSSplitViewController?
@@ -61,6 +61,9 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 	private var lastExpandedTimelineWidth: CGFloat?
 	private var timelineWidthBeforeSidebarCollapse: CGFloat?
 	private var isUpdatingTimelineMinimumThickness = false
+	private var relocatedSidebarToolbarItemIdentifiers = [NSToolbarItem.Identifier]()
+	private var isRelocatingSidebarToolbarItems = false
+	private var isSearchFieldExpanded = false
 	private var timelineLayout = AppDefaults.timelineLayout
 	// Geometry for the layout that isn’t showing, so a round trip through the other layout keeps it.
 	private var rememberedStandardLayoutWidths = [Int]()
@@ -332,7 +335,7 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 		}
 
 		if item.action == #selector(moveFocusToSearchField(_:)) {
-			return currentSearchField != nil
+			return window?.toolbar?.existingItem(withIdentifier: .search) != nil
 		}
 
 		if item.action == #selector(cleanUp(_:)) {
@@ -509,14 +512,25 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 		if !Motion.reduceMotion, let button = sender as? NSButton {
 			button.wantsLayer = true
 			if let layer = button.layer {
-				let animation = CAKeyframeAnimation(keyPath: "transform.scale")
-				animation.values = [1.0, 0.86, 1.12, 1.0]
+				let centerX = layer.bounds.midX
+				let centerY = layer.bounds.midY
+				func centeredScale(_ scale: CGFloat) -> CATransform3D {
+					var transform = CATransform3DMakeTranslation(centerX, centerY, 0)
+					transform = CATransform3DScale(transform, scale, scale, 1)
+					transform = CATransform3DTranslate(transform, -centerX, -centerY, 0)
+					return transform
+				}
+				let animation = CAKeyframeAnimation(keyPath: "transform")
+				animation.values = [
+					CATransform3DIdentity,
+					centeredScale(0.86),
+					centeredScale(1.12),
+					CATransform3DIdentity
+				]
 				animation.keyTimes = [0.0, 0.25, 0.65, 1.0]
 				animation.duration = Motion.standard
 				animation.timingFunction = Motion.easeOut
-				let bounds = layer.bounds
-				layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-				layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+				animation.isRemovedOnCompletion = true
 				layer.add(animation, forKey: "nnw.star.pop")
 			}
 		}
@@ -663,10 +677,15 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 		if let toolbar = window?.toolbar, !toolbar.isVisible {
 			toolbar.isVisible = true
 		}
-		guard let searchField = currentSearchField else {
-			return
+		if !isSearchFieldExpanded {
+			setSearchFieldExpanded(true)
 		}
-		window?.makeFirstResponder(searchField)
+		if let searchItem = window?.toolbar?.existingItem(withIdentifier: .search) as? NSSearchToolbarItem {
+			searchItem.beginSearchInteraction()
+			window?.makeFirstResponder(searchItem.searchField)
+		} else if let searchField = currentSearchField {
+			window?.makeFirstResponder(searchField)
+		}
 	}
 
 	@IBAction func cleanUp(_ sender: Any?) {
@@ -813,6 +832,37 @@ extension MainWindowController: NSSearchFieldDelegate {
 
 	func searchFieldDidEndSearching(_ sender: NSSearchField) {
 		stopSearchingIfNeeded()
+		if sender.stringValue.isEmpty {
+			DispatchQueue.main.async { [weak self] in
+				guard let self, self.currentSearchField?.stringValue.isEmpty ?? true else {
+					return
+				}
+				self.setSearchFieldExpanded(false)
+			}
+		}
+	}
+
+	func controlTextDidEndEditing(_ obj: Notification) {
+		guard let searchField = obj.object as? NSSearchField, searchField === currentSearchField else {
+			return
+		}
+		if searchField.stringValue.isEmpty {
+			stopSearchingIfNeeded()
+			DispatchQueue.main.async { [weak self] in
+				guard let self, self.currentSearchField?.stringValue.isEmpty ?? true else {
+					return
+				}
+				self.setSearchFieldExpanded(false)
+			}
+		}
+	}
+
+	func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+		guard control === currentSearchField, commandSelector == #selector(NSResponder.cancelOperation(_:)) else {
+			return false
+		}
+		forceSearchToEnd()
+		return true
 	}
 
 	@IBAction func runSearch(_ sender: NSSearchField) {
@@ -852,6 +902,9 @@ extension MainWindowController: NSSearchFieldDelegate {
 		lastSentSearchString = nil
 		if let searchField = currentSearchField {
 			searchField.stringValue = ""
+		}
+		if isSearchFieldExpanded {
+			setSearchFieldExpanded(false)
 		}
 		updateWindowTitle()
 	}
@@ -1065,11 +1118,17 @@ extension MainWindowController: NSToolbarDelegate {
 			return toolbarItem
 
 		case .search:
-			let toolbarItem = NSSearchToolbarItem(itemIdentifier: .search)
 			let description = NSLocalizedString("Search", comment: "Search")
-			toolbarItem.toolTip = description
-			toolbarItem.label = description
-			return toolbarItem
+			if isSearchFieldExpanded {
+				let toolbarItem = NSSearchToolbarItem(itemIdentifier: .search)
+				toolbarItem.toolTip = description
+				toolbarItem.label = description
+				toolbarItem.preferredWidthForSearchField = 200
+				toolbarItem.resignsFirstResponderWithCancel = true
+				return toolbarItem
+			}
+			let searchImage = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: description) ?? NSImage()
+			return buildToolbarButton(.search, description, searchImage, "moveFocusToSearchField:")
 
 		case .cleanUp:
 			let title = NSLocalizedString("Clean Up", comment: "Clean Up button")
@@ -1114,13 +1173,13 @@ extension MainWindowController: NSToolbarDelegate {
 			.markAllAsRead,
 			.toggleReadArticlesFilter,
 			.timelineTrackingSeparator,
+			.flexibleSpace,
 			.markRead,
 			.markStar,
 			.nextUnread,
 			.readerView,
 			.share,
 			.openInBrowser,
-			.flexibleSpace,
 			.search
 		]
 	}
@@ -1142,8 +1201,10 @@ extension MainWindowController: NSToolbarDelegate {
 			currentSearchField = searchItem.searchField
 		}
 
-		DispatchQueue.main.async { [weak self] in
-			self?.updateTimelineMinimumThicknessForToolbar()
+		if !isRelocatingSidebarToolbarItems {
+			DispatchQueue.main.async { [weak self] in
+				self?.updateTimelineMinimumThicknessForToolbar()
+			}
 		}
 	}
 
@@ -1159,8 +1220,10 @@ extension MainWindowController: NSToolbarDelegate {
 			currentSearchField = nil
 		}
 
-		DispatchQueue.main.async { [weak self] in
-			self?.updateTimelineMinimumThicknessForToolbar()
+		if !isRelocatingSidebarToolbarItems {
+			DispatchQueue.main.async { [weak self] in
+				self?.updateTimelineMinimumThicknessForToolbar()
+			}
 		}
 	}
 }
@@ -1187,6 +1250,8 @@ private extension MainWindowController {
 		// depend on the split views: they come out before the swap and go back in the same positions after,
 		// which also lets the timeline separator change kind for the new layout. The toolbar is hidden meanwhile —
 		// AppKit lays out its title area during the swap and reports conflicting constraints without the separators.
+		// Restore any transiently relocated sidebar items before reading/removing tracking separators.
+		updateToolbarForSidebarCollapseState(isCollapsed: false)
 		let trackingSeparators = removeTrackingSeparatorsFromToolbar()
 		let isToolbarVisible = window.toolbar?.isVisible ?? true
 		window.toolbar?.isVisible = false
@@ -1954,12 +2019,116 @@ private extension MainWindowController {
 			guard change.oldValue != change.newValue else {
 				return
 			}
+			let isCollapsed = change.newValue ?? false
 			Task { @MainActor [weak self] in
+				self?.updateToolbarForSidebarCollapseState(isCollapsed: isCollapsed)
 				self?.updateTimelineMinimumThicknessForToolbar(didToggleSidebarCollapse: true)
 			}
 		}
+		updateToolbarForSidebarCollapseState(isCollapsed: sidebarSplitViewItem?.isCollapsed ?? false)
 		updateTimelineMinimumThicknessForToolbar()
 		updateStatusBarSidebarDivider()
+	}
+
+	/// Swaps the `.search` toolbar item in place between a compact magnifying-glass button
+	/// and an expanded `NSSearchToolbarItem` without modifying the user's saved toolbar layout.
+	func setSearchFieldExpanded(_ expanded: Bool) {
+		guard isSearchFieldExpanded != expanded else {
+			return
+		}
+		guard let toolbar = window?.toolbar,
+			  let searchIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .search }) else {
+			isSearchFieldExpanded = expanded
+			return
+		}
+
+		let previousAutosave = toolbar.autosavesConfiguration
+		isRelocatingSidebarToolbarItems = true
+		toolbar.autosavesConfiguration = false
+		defer {
+			toolbar.autosavesConfiguration = previousAutosave
+			isRelocatingSidebarToolbarItems = false
+		}
+
+		isSearchFieldExpanded = expanded
+		toolbar.removeItem(at: searchIndex)
+		toolbar.insertItem(withItemIdentifier: .search, at: searchIndex)
+		toolbar.validateVisibleItems()
+	}
+
+	/// Keeps sidebar toolbar items (Refresh, Add) visible in the leading navigational area when
+	/// the sidebar collapses so they do not overflow into `>>` or collapse the Search field.
+	func updateToolbarForSidebarCollapseState(isCollapsed: Bool) {
+		guard let toolbar = window?.toolbar, !isRelocatingSidebarToolbarItems else {
+			return
+		}
+		guard let separatorIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .sidebarTrackingSeparator }) else {
+			return
+		}
+
+		let previousAutosave = toolbar.autosavesConfiguration
+		isRelocatingSidebarToolbarItems = true
+		toolbar.autosavesConfiguration = false
+		defer {
+			toolbar.autosavesConfiguration = previousAutosave
+			isRelocatingSidebarToolbarItems = false
+		}
+
+		if isCollapsed {
+			guard relocatedSidebarToolbarItemIdentifiers.isEmpty else {
+				return
+			}
+			let excludedIdentifiers: Set<NSToolbarItem.Identifier> = [.toggleSidebar, .space, .flexibleSpace, .sidebarTrackingSeparator]
+			let leadingEntries = toolbar.items.prefix(separatorIndex).enumerated().filter { !excludedIdentifiers.contains($0.element.itemIdentifier) }
+			guard !leadingEntries.isEmpty else {
+				return
+			}
+
+			let identifiersToMove = leadingEntries.map(\.element.itemIdentifier)
+			relocatedSidebarToolbarItemIdentifiers = identifiersToMove
+
+			for (index, _) in leadingEntries.reversed() {
+				toolbar.removeItem(at: index)
+			}
+
+			guard let newSeparatorIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .sidebarTrackingSeparator }) else {
+				return
+			}
+
+			for (offset, identifier) in identifiersToMove.enumerated() {
+				let insertIndex = newSeparatorIndex + 1 + offset
+				toolbar.insertItem(withItemIdentifier: identifier, at: insertIndex)
+				if insertIndex < toolbar.items.count {
+					toolbar.items[insertIndex].isNavigational = true
+				}
+			}
+			toolbar.validateVisibleItems()
+		} else {
+			guard !relocatedSidebarToolbarItemIdentifiers.isEmpty else {
+				return
+			}
+			let identifiersToRestore = relocatedSidebarToolbarItemIdentifiers
+			relocatedSidebarToolbarItemIdentifiers = []
+
+			for identifier in identifiersToRestore {
+				if let currentIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == identifier }) {
+					toolbar.removeItem(at: currentIndex)
+				}
+			}
+
+			guard let newSeparatorIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == .sidebarTrackingSeparator }) else {
+				return
+			}
+
+			for (offset, identifier) in identifiersToRestore.enumerated() {
+				let insertIndex = newSeparatorIndex + offset
+				toolbar.insertItem(withItemIdentifier: identifier, at: insertIndex)
+				if insertIndex < toolbar.items.count {
+					toolbar.items[insertIndex].isNavigational = false
+				}
+			}
+			toolbar.validateVisibleItems()
+		}
 	}
 
 	@objc func handleSplitViewDidResizeSubviews(_ notification: Notification) {

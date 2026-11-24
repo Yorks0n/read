@@ -23,8 +23,13 @@ public struct CredentialsManager {
 			return nil
 		}
 		let appIdentifierPrefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as! String
-		let appGroupSuffix = appGroup.suffix(appGroup.count - 6)
-		return "\(appIdentifierPrefix)\(appGroupSuffix)"
+		if appGroup.hasPrefix("group.") {
+			return "\(appIdentifierPrefix)\(appGroup.dropFirst(6))"
+		}
+		if appGroup.hasPrefix(appIdentifierPrefix) {
+			return appGroup
+		}
+		return "\(appIdentifierPrefix)\(appGroup)"
 	}()
 
 	/// Delays used between retry attempts. Total wait across all

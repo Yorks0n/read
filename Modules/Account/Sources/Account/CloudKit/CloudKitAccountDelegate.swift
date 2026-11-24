@@ -41,7 +41,7 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 
 	private let container: CKContainer = {
 		let orgID = Bundle.main.object(forInfoDictionaryKey: "OrganizationIdentifier") as! String
-		return CKContainer(identifier: "iCloud.\(orgID).NetNewsWire")
+		return CKContainer(identifier: "iCloud.\(orgID).Rillink")
 	}()
 
 	private let accountZone: CloudKitAccountZone
@@ -263,7 +263,13 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 		let opmlDocument = try OPMLParser.parseOPML(with: parserData)
 
 		// TODO: throw appropriate error if OPML file is empty.
-		guard let opmlItems = opmlDocument.children, let rootExternalID = account.externalID else {
+		guard let opmlItems = opmlDocument.children else {
+			return
+		}
+		if account.externalID == nil {
+			account.externalID = try await accountZone.findOrCreateAccount()
+		}
+		guard let rootExternalID = account.externalID else {
 			return
 		}
 		let normalizedItems = OPMLNormalizer.normalize(opmlItems)
@@ -364,6 +370,8 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 
 		do {
 			try await account.logActivity(kind: .moveFeed, detail: feed.url) {
+				try await ensureContainerExternalID(for: sourceContainer, in: account)
+				try await ensureContainerExternalID(for: destinationContainer, in: account)
 				try await accountZone.moveFeed(feed, from: sourceContainer, to: destinationContainer)
 				sourceContainer.removeFeedFromTreeAtTopLevel(feed)
 				destinationContainer.addFeedToTreeAtTopLevel(feed)
@@ -387,6 +395,7 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 
 		do {
 			try await account.logActivity(kind: .addFeed, detail: feed.url) {
+				try await ensureContainerExternalID(for: container, in: account)
 				try await accountZone.addFeed(feed, to: container)
 				container.addFeedToTreeAtTopLevel(feed)
 			}
@@ -413,6 +422,7 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 
 		do {
 			try await account.logActivity(kind: .restoreFeed, detail: feed.url) {
+				try await ensureContainerExternalID(for: container, in: account)
 				let externalID = try await accountZone.createFeed(url: feed.url,
 																  name: feed.name,
 																  editedName: feed.editedName,
@@ -1044,35 +1054,27 @@ private extension CloudKitAccountDelegate {
 		}
 		syncProgress.addTasks(5)
 
+		let feedSpecifiers: Set<FeedSpecifier>
 		do {
-			let feedSpecifiers = try await FeedFinder.find(url: url)
-			syncProgress.completeTask()
-
-			guard let bestFeedSpecifier = FeedSpecifier.bestFeed(in: feedSpecifiers),
-				  let feedURL = URL(string: bestFeedSpecifier.urlString) else {
-				syncProgress.completeTasks(3)
-				if validateFeed {
-					syncProgress.completeTask()
-					throw AccountError.createErrorNotFound
-				} else {
-					return try await addDeadFeed(account: account, url: url, editedName: editedName, container: container)
-				}
-			}
-
-			if account.hasFeed(withURL: bestFeedSpecifier.urlString) {
-				syncProgress.completeTasks(4)
-				throw AccountError.createErrorAlreadySubscribed
-			}
-
-			return try await createAndSyncFeed(account: account,
-											   feedURL: feedURL,
-											   bestFeedSpecifier: bestFeedSpecifier,
-											   editedName: editedName,
-											   container: container)
+			feedSpecifiers = try await FeedFinder.find(url: url)
 		} catch {
-			// When FeedFinder.find is what threw, none of the five tasks have completed yet —
-			// four here plus one more from the validateFeed path or addDeadFeed.
+			Self.logger.error("CloudKitAccountDelegate: FeedFinder.find failed for \(url.absoluteString, privacy: .public): \(error.localizedDescription, privacy: .public)")
 			syncProgress.completeTasks(4)
+			if validateFeed {
+				syncProgress.completeTask()
+				if error is FeedFinderError {
+					throw AccountError.createErrorNotFound
+				}
+				throw error
+			} else {
+				return try await addDeadFeed(account: account, url: url, editedName: editedName, container: container)
+			}
+		}
+		syncProgress.completeTask()
+
+		guard let bestFeedSpecifier = FeedSpecifier.bestFeed(in: feedSpecifiers),
+			  let feedURL = URL(string: bestFeedSpecifier.urlString) else {
+			syncProgress.completeTasks(3)
 			if validateFeed {
 				syncProgress.completeTask()
 				throw AccountError.createErrorNotFound
@@ -1080,6 +1082,17 @@ private extension CloudKitAccountDelegate {
 				return try await addDeadFeed(account: account, url: url, editedName: editedName, container: container)
 			}
 		}
+
+		if account.hasFeed(withURL: bestFeedSpecifier.urlString) {
+			syncProgress.completeTasks(4)
+			throw AccountError.createErrorAlreadySubscribed
+		}
+
+		return try await createAndSyncFeed(account: account,
+										   feedURL: feedURL,
+										   bestFeedSpecifier: bestFeedSpecifier,
+										   editedName: editedName,
+										   container: container)
 	}
 
 	func createAndSyncFeed(account: Account, feedURL: URL, bestFeedSpecifier: FeedSpecifier, editedName: String?, container: Container) async throws -> Feed {
@@ -1127,9 +1140,21 @@ private extension CloudKitAccountDelegate {
 		return parsedFeed
 	}
 
+	func ensureContainerExternalID(for container: Container, in account: Account) async throws {
+		if container.externalID != nil {
+			return
+		}
+		if container is Account {
+			account.externalID = try await accountZone.findOrCreateAccount()
+		} else if let folder = container as? Folder {
+			folder.externalID = try await accountZone.createFolder(name: folder.nameForDisplay)
+		}
+	}
+
 	func updateAndCreateFeedInCloud(account: Account, feed: Feed, parsedFeed: ParsedFeed, bestFeedSpecifier: FeedSpecifier, editedName: String?, container: Container) async throws {
 		Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public) feed.url: \(feed.url)")
 		await account.updateAsync(feed: feed, parsedFeed: parsedFeed)
+		try await ensureContainerExternalID(for: container, in: account)
 
 		let externalID = try await accountZone.createFeed(url: bestFeedSpecifier.urlString,
 														  name: parsedFeed.title,
@@ -1153,6 +1178,7 @@ private extension CloudKitAccountDelegate {
 		}
 
 		do {
+			try await ensureContainerExternalID(for: container, in: account)
 			let externalID = try await accountZone.createFeed(url: url.absoluteString,
 															  name: editedName,
 															  editedName: nil,

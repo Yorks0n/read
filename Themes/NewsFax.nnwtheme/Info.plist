@@ -12,5 +12,7 @@
 	<string>Stuart Breckenridge</string>
 	<key>Version</key>
 	<integer>3</integer>
+	<key>CFBundleIdentifier</key>
+	<string>com.yorks0n.Rillink.theme.newsfax</string>
 </dict>
 </plist>
