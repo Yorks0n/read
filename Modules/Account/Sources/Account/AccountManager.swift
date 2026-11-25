@@ -282,15 +282,15 @@ import ActivityLog
 	}
 
 	public func deleteAccount(_ account: Account) {
-		guard !account.refreshInProgress else {
-			return
+		account.isDeleted = true
+		if account.refreshInProgress {
+			account.suspendNetwork()
 		}
 
 		account.prepareForDeletion()
 		account.deleteSettings()
 
 		accountsDictionary.removeValue(forKey: account.accountID)
-		account.isDeleted = true
 
 		do {
 			try FileManager.default.removeItem(atPath: account.dataFolder)
@@ -425,17 +425,22 @@ import ActivityLog
 		}
 	}
 
-	public func syncArticleStatusAllWithoutWaiting() {
+	public func syncArticleStatusAllWithoutWaiting(ignoreBackoff: Bool = false) {
 		Task {
-			await syncArticleStatusAll()
+			await syncArticleStatusAll(ignoreBackoff: ignoreBackoff)
 		}
 	}
 
 	/// Returns `true` if any account reported meaningful work this round;
 	/// `false` only if every account was idle.
 	@discardableResult
-	public func syncArticleStatusAll() async -> Bool {
-		await withTaskGroup(of: Bool.self, isolation: MainActor.shared) { group in
+	public func syncArticleStatusAll(ignoreBackoff: Bool = false) async -> Bool {
+		if ignoreBackoff {
+			for account in activeAccounts {
+				account.resetStatusSyncBackoff()
+			}
+		}
+		return await withTaskGroup(of: Bool.self, isolation: MainActor.shared) { group in
 			for account in activeAccounts {
 				group.addTask {
 					(try? await account.syncArticleStatus()) ?? false

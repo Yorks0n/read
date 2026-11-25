@@ -286,7 +286,7 @@ extension AppDefaults {
 			Key.showStatusBarThemeMenu: true,
 			Key.statusBarCountMode: StatusBarCountMode.lastRefresh.rawValue,
 			"NSScrollViewShouldScrollUnderTitlebar": false,
-			Key.refreshInterval: RefreshInterval.every2Hours.rawValue,
+			Key.refreshInterval: RefreshInterval.every15Minutes.rawValue,
 			Key.showDebugMenu: showDebugMenu,
 			Key.timelineShowSeparators: false,
 			Key.timelineIconDimension: IconSize.large.rawValue,

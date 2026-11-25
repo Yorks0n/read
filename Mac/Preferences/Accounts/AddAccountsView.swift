@@ -54,10 +54,9 @@ enum AddAccountSections: Int, CaseIterable {
 		case .icloud:
 			return [.cloudKit]
 		case .web:
-			if AppDefaults.isDeveloperBuild {
-				return [.bazQux, .feedbin, .feedly, .inoreader, .newsBlur, .theOldReader].filter({ $0.isDeveloperRestricted == false })
-			} else {
-				return [.bazQux, .feedbin, .feedly, .inoreader, .newsBlur, .theOldReader]
+			let webAccounts: [AccountType] = [.bazQux, .feedbin, .feedly, .inoreader, .newsBlur, .theOldReader]
+			return webAccounts.filter { accountType in
+				accountType.hasRequiredAppCredentials && !(AppDefaults.isDeveloperBuild && accountType.isDeveloperRestricted)
 			}
 		case .selfhosted:
 			return [.freshRSS]

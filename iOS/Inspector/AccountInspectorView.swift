@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import AuthenticationServices
 import RSCore
 import Account
 
@@ -23,6 +24,9 @@ struct AccountInspectorView: View {
 	@State private var syncContentOfUnreadArticles = AccountManager.shared.syncArticleContentForUnreadArticles
 	@State private var cloudKitCleanUpInterval = AccountManager.shared.cloudKitAutoCleanUpInterval
 	@State private var isShowingCredentials = false
+	@State private var isShowingInoreaderOAuthSetup = false
+	@State private var oauthErrorMessage: String?
+	@State private var oauthHandler = AccountInspectorOAuthHandler()
 	@State private var isShowingRemoveConfirmation = false
 	@State private var isShowingLimitationsAndSolutions = false
 
@@ -44,8 +48,18 @@ struct AccountInspectorView: View {
 			}
 			if showsCredentials {
 				Section {
-					Button(String(localized: "Credentials", comment: "Credentials")) {
-						isShowingCredentials = true
+					Button(account.type == .inoreader
+						   ? String(localized: "Re-authorize", comment: "Re-authorize OAuth account")
+						   : String(localized: "Credentials", comment: "Credentials")) {
+						if account.type == .inoreader {
+							if InoreaderOAuthConfiguration.hasBuiltInCredentials {
+								startInoreaderReauthorization()
+							} else {
+								isShowingInoreaderOAuthSetup = true
+							}
+						} else {
+							isShowingCredentials = true
+						}
 					}
 				}
 			}
@@ -105,6 +119,22 @@ struct AccountInspectorView: View {
 		.sheet(isPresented: $isShowingCredentials) {
 			CredentialsAccountView(accountType: account.type, account: account, didAddAccount: nil)
 		}
+		.sheet(isPresented: $isShowingInoreaderOAuthSetup) {
+			InoreaderOAuthSetupView(
+				isReauthorizing: true,
+				onCancel: {
+					isShowingInoreaderOAuthSetup = false
+				},
+				onAuthorize: {
+					isShowingInoreaderOAuthSetup = false
+					Task { @MainActor in
+						try? await Task.sleep(for: .milliseconds(350))
+						startInoreaderReauthorization()
+					}
+				}
+			)
+		}
+		.errorAlert(message: $oauthErrorMessage)
 		.sheet(isPresented: $isShowingLimitationsAndSolutions) {
 			SafariView(url: CloudKitWebDocumentation.limitationsAndSolutionsURL)
 		}
@@ -129,7 +159,7 @@ private extension AccountInspectorView {
 	}
 
 	var showsCredentials: Bool {
-		!isDefaultAccount && CredentialsAccountView.accountTypes.contains(account.type)
+		!isDefaultAccount && (CredentialsAccountView.accountTypes.contains(account.type) || account.type == .inoreader)
 	}
 
 	var showsSyncContent: Bool {
@@ -142,8 +172,8 @@ private extension AccountInspectorView {
 
 	var removeAccountMessage: String {
 		switch account.type {
-		case .feedly:
-			NSLocalizedString("Are you sure you want to remove this account? Read will no longer be able to access articles and feeds unless the account is added again.", comment: "Log Out and Remove Account")
+		case .feedly, .inoreader:
+			NSLocalizedString("Are you sure you want to remove this account? Rillink will no longer be able to access articles and feeds unless the account is added again.", comment: "Log Out and Remove Account")
 		default:
 			NSLocalizedString("Are you sure you want to remove this account? This cannot be undone.", comment: "Remove Account")
 		}
@@ -168,5 +198,42 @@ private extension AccountInspectorView {
 	func removeAccount() {
 		AccountManager.shared.deleteAccount(account)
 		dismiss()
+	}
+
+	func startInoreaderReauthorization() {
+		let activeScene = UIApplication.shared.connectedScenes
+			.compactMap { $0 as? UIWindowScene }
+			.first { $0.activationState == .foregroundActive }
+			?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+		guard let presentationAnchor = activeScene?.keyWindow ?? activeScene?.windows.first else {
+			return
+		}
+
+		oauthHandler.didAuthorize = { authorizedAccount in
+			authorizedAccount.triggerRefreshAll()
+		}
+		oauthHandler.didFail = { error in
+			oauthErrorMessage = error.localizedDescription
+		}
+
+		let operation = OAuthAccountAuthorizationOperation(accountType: .inoreader)
+		operation.existingAccount = account
+		operation.delegate = oauthHandler
+		operation.presentationAnchor = presentationAnchor
+		MainThreadOperationQueue.shared.add(operation)
+	}
+}
+
+@MainActor private final class AccountInspectorOAuthHandler: OAuthAccountAuthorizationOperationDelegate {
+
+	var didAuthorize: ((Account) -> Void)?
+	var didFail: ((Error) -> Void)?
+
+	func oauthAccountAuthorizationOperation(_ operation: OAuthAccountAuthorizationOperation, didCreate account: Account) {
+		didAuthorize?(account)
+	}
+
+	func oauthAccountAuthorizationOperation(_ operation: OAuthAccountAuthorizationOperation, didFailWith error: Error) {
+		didFail?(error)
 	}
 }

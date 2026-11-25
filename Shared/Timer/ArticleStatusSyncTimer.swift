@@ -14,10 +14,16 @@ import Account
 
 	private static let normalIntervalSeconds: TimeInterval = 120        // 2 minutes
 	private static let idleBackoffIntervalSeconds: TimeInterval = 1800  // 30 minutes
+	private static let debouncedUploadIntervalSeconds: TimeInterval = 5 // 5s after last mark
+	private static let debouncedUploadMaxDelaySeconds: TimeInterval = 15 // flush at least every 15s during continuous reading
+	private static let foregroundSyncCooldownSeconds: TimeInterval = 60 // lightweight remote status check on foreground return
 
 	var shuttingDown = false
 
 	private var internalTimer: Timer?
+	private var debouncedUploadTimer: Timer?
+	private var firstPendingStatusDate: Date?
+	private var hasPendingDebouncedUpload = false
 	private var lastTimedRefresh: Date?
 	private let launchTime = Date()
 	/// True when the most recent timed run was a no-op; the next fire is pushed out.
@@ -41,17 +47,18 @@ import Account
 
 	func stop() {
 		shuttingDown = true
+		hasPendingDebouncedUpload = false
 		invalidate()
 	}
 
 	func invalidate() {
-		guard let timer = internalTimer else {
-			return
+		if let timer = internalTimer {
+			if timer.isValid {
+				timer.invalidate()
+			}
+			internalTimer = nil
 		}
-		if timer.isValid {
-			timer.invalidate()
-		}
-		internalTimer = nil
+		invalidateDebouncedUploadTimer()
 	}
 
 	func update() {
@@ -70,11 +77,52 @@ import Account
 			return
 		}
 
-		invalidate()
+		if let timer = internalTimer {
+			if timer.isValid {
+				timer.invalidate()
+			}
+			internalTimer = nil
+		}
 		let timer = Timer(fireAt: nextRefreshTime, interval: 0, target: self, selector: #selector(timedRefresh(_:)), userInfo: nil, repeats: false)
 		RunLoop.main.add(timer, forMode: .common)
 		internalTimer = timer
 
+	}
+
+	/// Immediately uploads any queued read/star statuses (for resign active, background, or sleep).
+	func flushPendingStatusesNow() {
+		invalidateDebouncedUploadTimer()
+		guard hasPendingDebouncedUpload else {
+			return
+		}
+		hasPendingDebouncedUpload = false
+		Task {
+			await AccountManager.shared.sendArticleStatusAll()
+		}
+	}
+
+	/// Performs a lightweight status sync when returning to the foreground if the cooldown has elapsed.
+	func syncOnForegroundIfNeeded() {
+		guard !shuttingDown else {
+			return
+		}
+		let now = Date()
+		if let lastTimedRefresh, now.timeIntervalSince(lastTimedRefresh) < Self.foregroundSyncCooldownSeconds {
+			return
+		}
+		if lastTimedRefresh == nil && now.timeIntervalSince(launchTime) < Self.foregroundSyncCooldownSeconds {
+			return
+		}
+
+		lastTimedRefresh = now
+		lastRunWasIdle = false
+		update()
+
+		Task {
+			let didWork = await AccountManager.shared.syncArticleStatusAll(ignoreBackoff: true)
+			self.lastRunWasIdle = !didWork
+			self.update()
+		}
 	}
 
 	@objc func timedRefresh(_ sender: Timer?) {
@@ -83,6 +131,8 @@ import Account
 			return
 		}
 
+		invalidateDebouncedUploadTimer()
+		hasPendingDebouncedUpload = false
 		lastTimedRefresh = Date()
 		update()
 
@@ -94,13 +144,53 @@ import Account
 		}
 	}
 
-	/// User-initiated status changes were queued — exit idle backoff so the
-	/// next fire happens on the normal cadence instead of 30 minutes out.
+	/// User-initiated status changes were queued — exit idle backoff and schedule a fast debounced upload.
 	@objc func handleAccountDidQueueArticleStatuses(_ notification: Notification) {
-		guard lastRunWasIdle else {
+		guard !shuttingDown else {
 			return
 		}
-		lastRunWasIdle = false
-		update()
+		if lastRunWasIdle {
+			lastRunWasIdle = false
+			update()
+		}
+		scheduleDebouncedUpload()
+	}
+
+	private func scheduleDebouncedUpload() {
+		hasPendingDebouncedUpload = true
+		let now = Date()
+		if firstPendingStatusDate == nil {
+			firstPendingStatusDate = now
+		}
+
+		if let firstPendingStatusDate, now.timeIntervalSince(firstPendingStatusDate) >= Self.debouncedUploadMaxDelaySeconds {
+			flushPendingStatusesNow()
+			return
+		}
+
+		if let timer = debouncedUploadTimer, timer.isValid {
+			timer.invalidate()
+		}
+		let timer = Timer(timeInterval: Self.debouncedUploadIntervalSeconds, target: self, selector: #selector(debouncedUploadDidFire(_:)), userInfo: nil, repeats: false)
+		RunLoop.main.add(timer, forMode: .common)
+		debouncedUploadTimer = timer
+	}
+
+	private func invalidateDebouncedUploadTimer() {
+		if let timer = debouncedUploadTimer {
+			if timer.isValid {
+				timer.invalidate()
+			}
+			debouncedUploadTimer = nil
+		}
+		firstPendingStatusDate = nil
+	}
+
+	@objc private func debouncedUploadDidFire(_ sender: Timer?) {
+		guard !shuttingDown else {
+			invalidateDebouncedUploadTimer()
+			return
+		}
+		flushPendingStatusesNow()
 	}
 }

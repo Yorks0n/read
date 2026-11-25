@@ -907,6 +907,10 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 		Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public)")
 		refresher.resume()
 	}
+
+	func resetStatusSyncBackoff() {
+		lastNoChangeSyncDate = nil
+	}
 }
 
 // MARK: - Refresh Progress

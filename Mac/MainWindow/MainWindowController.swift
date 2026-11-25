@@ -1048,6 +1048,7 @@ extension MainWindowController: NSToolbarDelegate {
 			let description = NSLocalizedString("Add Item", comment: "Add Item")
 			toolbarItem.toolTip = description
 			toolbarItem.label = description
+			toolbarItem.showsIndicator = false
 			toolbarItem.menu = buildNewSidebarItemMenu()
 			return toolbarItem
 
@@ -1975,13 +1976,6 @@ private extension MainWindowController {
 		newFolderFeedItem.title = NSLocalizedString("New Folder…", comment: "Command")
 		newFolderFeedItem.action = #selector(AppDelegate.showAddFolderWindow(_:))
 		menu.addItem(newFolderFeedItem)
-
-		menu.addItem(.separator())
-
-		let importEmailItem = NSMenuItem()
-		importEmailItem.title = NSLocalizedString("Import Email (.eml)…", comment: "Command")
-		importEmailItem.action = #selector(AppDelegate.importEmailFile(_:))
-		menu.addItem(importEmailItem)
 
 		return menu
 	}

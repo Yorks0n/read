@@ -4,13 +4,17 @@
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
 import Account
 import EmailImporter
 
 /// Cross-platform (macOS + iOS) SwiftUI settings screen for Read Later preferences,
 /// local Gmail/IMAP newsletter ingestion, and Trash expiration.
 struct IMAPNewsletterSettingsView: View {
+
+	fileprivate struct ActionFeedback {
+		let message: String
+		let isError: Bool
+	}
 
 	private static let automaticAccountTag = "__automatic__"
 	private static let maxMessagesChoices = [25, 50, 100, 200]
@@ -40,10 +44,11 @@ struct IMAPNewsletterSettingsView: View {
 	@State private var trashRetentionPeriod: TrashRetentionPeriod
 	@State private var isTesting = false
 	@State private var isSyncing = false
-	@State private var isImportingEML = false
 	@State private var isProcessingTrash = false
 	@State private var isConfirmingEmptyTrash = false
-	@State private var isConfirmingResetCursor = false
+	@State private var saveFeedback: ActionFeedback?
+	@State private var testFeedback: ActionFeedback?
+	@State private var syncFeedback: ActionFeedback?
 	@State private var statusMessage: String?
 	@State private var errorMessage: String?
 
@@ -251,50 +256,45 @@ struct IMAPNewsletterSettingsView: View {
 					}
 				}
 
-				Button {
-					saveSettings()
-				} label: {
-					Label(NSLocalizedString("Save Configuration", comment: "Save IMAP config"), systemImage: "checkmark.circle")
+				HStack(spacing: 12) {
+					Button {
+						saveSettings()
+					} label: {
+						Label(NSLocalizedString("Save Configuration", comment: "Save IMAP config"), systemImage: "checkmark.circle")
+					}
+					#if os(iOS)
+					.buttonStyle(.borderless)
+					#endif
+					Spacer(minLength: 8)
+					actionFeedbackView(saveFeedback)
 				}
 
-				Button {
-					testConnection()
-				} label: {
-					HStack {
+				HStack(spacing: 12) {
+					Button {
+						testConnection()
+					} label: {
 						Label(NSLocalizedString("Test Connection & Load Labels", comment: "Test IMAP connection"), systemImage: "antenna.radiowaves.left.and.right")
-						if isTesting {
-							Spacer()
-							ProgressView()
-								.controlSize(.small)
-						}
 					}
+					#if os(iOS)
+					.buttonStyle(.borderless)
+					#endif
+					.disabled(isTesting || username.isEmpty || appPassword.isEmpty)
+					Spacer(minLength: 8)
+					actionFeedbackView(testFeedback, isLoading: isTesting)
 				}
-				.disabled(isTesting || username.isEmpty || appPassword.isEmpty)
 
-				Button {
-					syncNow()
-				} label: {
-					HStack {
+				HStack(spacing: 12) {
+					Button {
+						syncNow()
+					} label: {
 						Label(NSLocalizedString("Sync Newsletters Now", comment: "Sync now"), systemImage: "arrow.clockwise")
-						if isSyncing {
-							Spacer()
-							ProgressView()
-								.controlSize(.small)
-						}
 					}
-				}
-				.disabled(isSyncing || !isEnabled || username.isEmpty || appPassword.isEmpty)
-
-				Button {
-					isImportingEML = true
-				} label: {
-					Label(NSLocalizedString("Import Local .eml File…", comment: "Import eml"), systemImage: "envelope.open")
-				}
-
-				Button(role: .destructive) {
-					isConfirmingResetCursor = true
-				} label: {
-					Label(NSLocalizedString("Reset Sync Cursor…", comment: "Reset cursor"), systemImage: "arrow.counterclockwise")
+					#if os(iOS)
+					.buttonStyle(.borderless)
+					#endif
+					.disabled(isSyncing || !isEnabled || username.isEmpty || appPassword.isEmpty)
+					Spacer(minLength: 8)
+					actionFeedbackView(syncFeedback, isLoading: isSyncing)
 				}
 			} header: {
 				Text(NSLocalizedString("Mail Actions", comment: "IMAP actions section"))
@@ -369,20 +369,6 @@ struct IMAPNewsletterSettingsView: View {
 		} message: {
 			Text(NSLocalizedString("All articles in Trash will be permanently deleted from this device and iCloud. Emails on your mail server will not be affected.", comment: "Empty Trash alert message"))
 		}
-		.alert(NSLocalizedString("Reset Sync Cursor?", comment: "Reset cursor alert title"), isPresented: $isConfirmingResetCursor) {
-			Button(NSLocalizedString("Reset Cursor", comment: "Reset cursor confirm button"), role: .destructive) {
-				NewsletterSyncManager.shared.resetSyncCursor(clearDismissedIDs: true)
-				statusMessage = NSLocalizedString("Sync cursor reset. The next sync will re-fetch messages within the selected sync period.", comment: "Cursor reset")
-			}
-			Button(NSLocalizedString("Cancel", comment: "Cancel button"), role: .cancel) {}
-		} message: {
-			Text(NSLocalizedString("The next sync will re-check all emails within the selected sync period, including previously deleted newsletters.", comment: "Reset cursor alert message"))
-		}
-		.fileImporter(isPresented: $isImportingEML, allowedContentTypes: Self.emlContentTypes) { result in
-			if case .success(let url) = result {
-				importEML(url)
-			}
-		}
 		.onAppear {
 			if appPassword.isEmpty {
 				let cfg = NewsletterSyncManager.shared.config
@@ -399,13 +385,23 @@ struct IMAPNewsletterSettingsView: View {
 
 private extension IMAPNewsletterSettingsView {
 
-	static var emlContentTypes: [UTType] {
-		var types: [UTType] = []
-		if let eml = UTType(filenameExtension: "eml") {
-			types.append(eml)
+	@ViewBuilder
+	func actionFeedbackView(_ feedback: ActionFeedback?, isLoading: Bool = false) -> some View {
+		if isLoading {
+			ProgressView()
+				.controlSize(.small)
+		} else if let feedback {
+			HStack(spacing: 4) {
+				Image(systemName: feedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+					.font(.footnote)
+				Text(feedback.message)
+					.font(.footnote)
+					.lineLimit(2)
+					.multilineTextAlignment(.trailing)
+			}
+			.foregroundStyle(feedback.isError ? .red : .green)
+			.help(feedback.message)
 		}
-		types.append(.emailMessage)
-		return types
 	}
 
 	func reloadNewsletterConfigFromStore() {
@@ -456,7 +452,7 @@ private extension IMAPNewsletterSettingsView {
 	}
 
 	func saveSettings() {
-		errorMessage = nil
+		saveFeedback = nil
 		let cfg = buildConfig()
 		let cleanedPassword = IMAPInputSanitizer.sanitizeAppPassword(appPassword)
 		if cleanedPassword != appPassword {
@@ -464,15 +460,20 @@ private extension IMAPNewsletterSettingsView {
 		}
 		do {
 			try NewsletterSyncManager.shared.saveConfiguration(cfg, appPassword: cleanedPassword)
-			statusMessage = NSLocalizedString("Configuration saved.", comment: "IMAP saved")
+			saveFeedback = ActionFeedback(
+				message: NSLocalizedString("Configuration saved.", comment: "IMAP saved"),
+				isError: false
+			)
 		} catch {
-			errorMessage = error.localizedDescription
+			saveFeedback = ActionFeedback(
+				message: error.localizedDescription,
+				isError: true
+			)
 		}
 	}
 
 	func testConnection() {
-		errorMessage = nil
-		statusMessage = nil
+		testFeedback = nil
 		let cfg = buildConfig()
 		let cleanedPassword = IMAPInputSanitizer.sanitizeAppPassword(appPassword)
 		if cleanedPassword != appPassword {
@@ -484,48 +485,51 @@ private extension IMAPNewsletterSettingsView {
 			do {
 				let mailboxes = try await NewsletterSyncManager.shared.testConnection(config: cfg, appPassword: cleanedPassword)
 				availableMailboxes = mailboxes.sorted()
-				statusMessage = String(format: NSLocalizedString("Connected! Found %d mailboxes/labels.", comment: "IMAP connected"), mailboxes.count)
+				testFeedback = ActionFeedback(
+					message: String(format: NSLocalizedString("Connected! Found %d mailboxes/labels.", comment: "IMAP connected"), mailboxes.count),
+					isError: false
+				)
 			} catch {
-				errorMessage = error.localizedDescription
+				testFeedback = ActionFeedback(
+					message: error.localizedDescription,
+					isError: true
+				)
 			}
 		}
 	}
 
 	func syncNow() {
-		saveSettings()
-		guard errorMessage == nil else {
+		syncFeedback = nil
+		let cfg = buildConfig()
+		let cleanedPassword = IMAPInputSanitizer.sanitizeAppPassword(appPassword)
+		if cleanedPassword != appPassword {
+			appPassword = cleanedPassword
+		}
+		do {
+			try NewsletterSyncManager.shared.saveConfiguration(cfg, appPassword: cleanedPassword)
+		} catch {
+			syncFeedback = ActionFeedback(
+				message: error.localizedDescription,
+				isError: true
+			)
 			return
 		}
 		isSyncing = true
-		statusMessage = nil
 		Task {
 			defer { isSyncing = false }
 			do {
 				let count = try await NewsletterSyncManager.shared.syncNow()
 				lastSyncDate = NewsletterSyncManager.shared.lastSyncDate
 				lastSyncedCount = NewsletterSyncManager.shared.lastSyncedCount
-				statusMessage = String(format: NSLocalizedString("Synced %d new newsletter articles.", comment: "Sync finished"), count)
+				syncFeedback = ActionFeedback(
+					message: String(format: NSLocalizedString("Synced %d new newsletter articles.", comment: "Sync finished"), count),
+					isError: false
+				)
 			} catch {
-				errorMessage = error.localizedDescription
-			}
-		}
-	}
-
-	func importEML(_ url: URL) {
-		errorMessage = nil
-		statusMessage = nil
-		Task {
-			let accessing = url.startAccessingSecurityScopedResource()
-			defer {
-				if accessing {
-					url.stopAccessingSecurityScopedResource()
-				}
-			}
-			do {
-				_ = try await ReadLaterManager.shared.importEMLFile(at: url)
-				statusMessage = String(format: NSLocalizedString("Imported %@", comment: "EML imported"), url.lastPathComponent)
-			} catch {
-				errorMessage = error.localizedDescription
+				syncFeedback = ActionFeedback(
+					message: error.localizedDescription,
+					isError: true
+				)
 			}
 		}
 	}

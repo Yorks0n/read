@@ -924,7 +924,20 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 
 		if articles.contains(where: { deletedArticleIDs.contains($0.articleID) }) {
-			fetchAndReplacePreservingSelectionAsync()
+			let selectedRows = tableView.selectedRowIndexes
+			let survivingSelectedIDs = selectedArticles
+				.filter { !deletedArticleIDs.contains($0.articleID) }
+				.articleIDs()
+
+			if !selectedRows.isEmpty && survivingSelectedIDs.isEmpty {
+				let firstDeletedRow = selectedRows.first!
+				let targetArticleID = survivingArticleIDAbove(row: firstDeletedRow, excluding: deletedArticleIDs)
+					?? survivingArticleIDBelow(row: firstDeletedRow, excluding: deletedArticleIDs)
+				let fallbackRow = max(0, firstDeletedRow - 1)
+				fetchAndReplaceAfterDeletionAsync(preferredArticleID: targetArticleID, fallbackRow: fallbackRow)
+			} else {
+				fetchAndReplacePreservingSelectionAsync()
+			}
 		}
 	}
 
@@ -1608,6 +1621,57 @@ private extension TimelineViewController {
 		let savedSelection = selectedArticleIDs()
 		fetchAndReplaceArticlesAsync { [weak self] in
 			self?.restoreSelection(savedSelection)
+		}
+	}
+
+	func survivingArticleIDAbove(row: Int, excluding deletedArticleIDs: Set<String>) -> String? {
+		guard row > 0 else {
+			return nil
+		}
+		for candidateRow in stride(from: row - 1, through: 0, by: -1) {
+			if let article = articles.articleAtRow(candidateRow), !deletedArticleIDs.contains(article.articleID) {
+				return article.articleID
+			}
+		}
+		return nil
+	}
+
+	func survivingArticleIDBelow(row: Int, excluding deletedArticleIDs: Set<String>) -> String? {
+		guard row + 1 < articles.count else {
+			return nil
+		}
+		for candidateRow in (row + 1)..<articles.count {
+			if let article = articles.articleAtRow(candidateRow), !deletedArticleIDs.contains(article.articleID) {
+				return article.articleID
+			}
+		}
+		return nil
+	}
+
+	func fetchAndReplaceAfterDeletionAsync(preferredArticleID: String?, fallbackRow: Int) {
+		fetchAndReplaceArticlesAsync { [weak self] in
+			guard let self else {
+				return
+			}
+			guard !self.articles.isEmpty else {
+				self.tableView.deselectAll(self)
+				self.selectionDidChange(nil)
+				return
+			}
+
+			let targetRow: Int
+			if let preferredArticleID, let matchedRow = self.indexesForArticleIDs([preferredArticleID]).first {
+				targetRow = matchedRow
+			} else {
+				targetRow = min(max(0, fallbackRow), self.articles.count - 1)
+			}
+
+			self.tableView.selectRow(targetRow)
+			self.tableView.scrollRowToVisible(targetRow)
+			if self.selectedArticles.count == 1, let article = self.selectedArticles.first, !article.status.read {
+				markArticles(Set([article]), statusKey: .read, flag: true)
+			}
+			self.selectionDidChange(self.selectedArticles)
 		}
 	}
 

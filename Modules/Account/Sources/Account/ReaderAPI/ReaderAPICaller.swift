@@ -61,7 +61,7 @@ struct ReaderAPIUsageLimits {
 		case editTag = "/reader/api/0/edit-tag"
 	}
 
-	private let session = URLSession.makeWebserviceSession()
+	let session = URLSession.makeWebserviceSession()
 	private let uriComponentAllowed: CharacterSet
 	private let logger: Logger
 	private var accessToken: String?
@@ -614,9 +614,12 @@ private extension ReaderAPICaller {
 	}
 
 	func addVariantHeaders(_ request: inout URLRequest) {
-		if variant == .inoreader {
-			request.addValue(SecretKey.inoreaderAppID, forHTTPHeaderField: "AppId")
-			request.addValue(SecretKey.inoreaderAppKey, forHTTPHeaderField: "AppKey")
+		if variant == .inoreader, credentials?.type != .oauthAccessToken {
+			let client = InoreaderOAuthConfiguration.currentOAuthClient()
+			if !client.id.isEmpty && !client.secret.isEmpty {
+				request.addValue(client.id, forHTTPHeaderField: "AppId")
+				request.addValue(client.secret, forHTTPHeaderField: "AppKey")
+			}
 		}
 	}
 

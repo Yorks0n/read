@@ -28,7 +28,7 @@ struct CredentialsAccountView: View {
 	@State private var isShowingSignUp = false
 
 	/// Account types that sign in with this sheet.
-	static let accountTypes: Set<AccountType> = [.feedbin, .newsBlur, .inoreader, .bazQux, .theOldReader, .freshRSS]
+	static let accountTypes: Set<AccountType> = [.feedbin, .newsBlur, .bazQux, .theOldReader, .freshRSS]
 
 	private static let passwordPlaceholder = NSLocalizedString("Password", comment: "Password field placeholder")
 

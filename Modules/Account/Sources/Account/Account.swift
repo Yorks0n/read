@@ -54,6 +54,18 @@ nonisolated public enum AccountType: Int, Codable, Sendable {
 		return self == .feedbin || self == .feedly || self == .inoreader
 	}
 
+	/// True when the service either needs no built-in API credentials or has them configured in `SecretKey`.
+	public var hasRequiredAppCredentials: Bool {
+		switch self {
+		case .feedly:
+			return !SecretKey.feedlyClientID.isEmpty && !SecretKey.feedlyClientSecret.isEmpty
+		case .inoreader:
+			return InoreaderOAuthConfiguration.hasBuiltInCredentials
+		default:
+			return true
+		}
+	}
+
 	public var displayName: String {
 		switch self {
 		case .onMyMac:
@@ -410,8 +422,14 @@ public enum FetchType {
 				return try await FeedbinAccountDelegate.validateCredentials(credentials: credentials, endpoint: endpoint)
 			case .newsBlur:
 				return try await NewsBlurAccountDelegate.validateCredentials(credentials: credentials, endpoint: endpoint)
-			case .freshRSS, .inoreader, .bazQux, .theOldReader:
-				return try await ReaderAPIAccountDelegate.validateCredentials(credentials: credentials, endpoint: endpoint)
+			case .freshRSS:
+				return try await ReaderAPIAccountDelegate.validateCredentials(credentials: credentials, endpoint: endpoint, variant: .freshRSS)
+			case .inoreader:
+				return try await ReaderAPIAccountDelegate.validateCredentials(credentials: credentials, endpoint: endpoint, variant: .inoreader)
+			case .bazQux:
+				return try await ReaderAPIAccountDelegate.validateCredentials(credentials: credentials, endpoint: endpoint, variant: .bazQux)
+			case .theOldReader:
+				return try await ReaderAPIAccountDelegate.validateCredentials(credentials: credentials, endpoint: endpoint, variant: .theOldReader)
 			default:
 				return nil
 			}
@@ -422,6 +440,8 @@ public enum FetchType {
 		switch type {
 		case .feedly:
 			return FeedlyAccountDelegate.environment.oauthAuthorizationClient
+		case .inoreader:
+			return InoreaderOAuthConfiguration.currentOAuthClient()
 		default:
 			fatalError("\(type) is not a client for OAuth authorization code granting.")
 		}
@@ -432,6 +452,8 @@ public enum FetchType {
 		switch type {
 		case .feedly:
 			grantingType = FeedlyAccountDelegate.self
+		case .inoreader:
+			grantingType = ReaderAPIAccountDelegate.self
 		default:
 			fatalError("\(type) does not support OAuth authorization code granting.")
 		}
@@ -447,6 +469,8 @@ public enum FetchType {
 		switch accountType {
 		case .feedly:
 			grantingType = FeedlyAccountDelegate.self
+		case .inoreader:
+			grantingType = ReaderAPIAccountDelegate.self
 		default:
 			fatalError("\(accountType) does not support OAuth authorization code granting.")
 		}
@@ -468,6 +492,9 @@ public enum FetchType {
 	}
 
 	public func refreshAll() async throws {
+		guard !isDeleted else {
+			return
+		}
 		try await delegate.refreshAll()
 	}
 
@@ -511,6 +538,10 @@ public enum FetchType {
 	@discardableResult
 	public func syncArticleStatus() async throws -> Bool {
 		try await delegate.syncArticleStatus()
+	}
+
+	public func resetStatusSyncBackoff() {
+		delegate.resetStatusSyncBackoff()
 	}
 
 	// MARK: - OPML
@@ -563,7 +594,9 @@ public enum FetchType {
 	}
 
 	public func prepareForDeletion() {
+		isDeleted = true
 		delegate.accountWillBeDeleted()
+		progressInfo = ProgressInfo()
 	}
 
 	func deleteSettings() {

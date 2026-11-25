@@ -266,8 +266,6 @@ private extension SidebarViewController {
 		menu.addItem(withTitle: NSLocalizedString("New Feed…", comment: "Command"), action: #selector(AppDelegate.showAddFeedWindow(_:)), keyEquivalent: "")
 		menu.addItem(withTitle: NSLocalizedString("Save Link to Read Later…", comment: "Command"), action: #selector(AppDelegate.showSaveReadLaterWindow(_:)), keyEquivalent: "")
 		menu.addItem(withTitle: NSLocalizedString("New Folder…", comment: "Command"), action: #selector(AppDelegate.showAddFolderWindow(_:)), keyEquivalent: "")
-		menu.addItem(.separator())
-		menu.addItem(withTitle: NSLocalizedString("Import Email (.eml)…", comment: "Command"), action: #selector(AppDelegate.importEmailFile(_:)), keyEquivalent: "")
 
 		return menu
 	}

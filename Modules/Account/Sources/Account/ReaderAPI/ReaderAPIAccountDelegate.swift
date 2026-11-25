@@ -24,6 +24,7 @@ public enum ReaderAPIAccountDelegateError: LocalizedError {
 	case invalidResponse
 	case urlNotFound
 	case unsendableStatuses(Int)
+	case missingInoreaderAppCredentials
 
 	public var errorDescription: String? {
 		switch self {
@@ -37,6 +38,8 @@ public enum ReaderAPIAccountDelegateError: LocalizedError {
 			return NSLocalizedString("The API URL wasn't found.", comment: "The API URL wasn't found.")
 		case .unsendableStatuses(let count):
 			return String(format: NSLocalizedString("Dropped %d article status changes that can’t be encoded for this service.", comment: "Dropped unsendable article status changes"), count)
+		case .missingInoreaderAppCredentials:
+			return NSLocalizedString("Inoreader OAuth 2.0 requires an App ID and App Key from Inoreader Developer Preferences.", comment: "Missing Inoreader App ID and App Key")
 		}
 	}
 }
@@ -108,7 +111,11 @@ final class ReaderAPIAccountDelegate: AccountDelegate {
 	}
 
 	func refreshAll() async throws {
-		guard let account else {
+		try await refreshAll(didRetryCredentials: false)
+	}
+
+	private func refreshAll(didRetryCredentials: Bool) async throws {
+		guard let account, !account.isDeleted else {
 			return
 		}
 		if rateLimiter.shouldSkip() {
@@ -121,6 +128,13 @@ final class ReaderAPIAccountDelegate: AccountDelegate {
 		Self.logger.debug("ReaderAPIAccountDelegate: refreshAll")
 
 		retrieveCredentialsIfNeeded(account)
+
+		if variant == .inoreader && credentials?.type != .oauthAccessToken && !InoreaderOAuthConfiguration.isConfigured {
+			refreshProgress.reset()
+			let error = AccountError.wrapped(ReaderAPIAccountDelegateError.missingInoreaderAppCredentials, account)
+			account.postSyncError(error, operation: "Refreshing account")
+			throw error
+		}
 
 		refreshProgress.addTasks(6)
 
@@ -161,27 +175,57 @@ final class ReaderAPIAccountDelegate: AccountDelegate {
 			Self.logger.error("ReaderAPIAccountDelegate: refreshAll 1 — error \(error.localizedDescription)")
 			refreshProgress.reset()
 
+			guard !account.isDeleted else {
+				return
+			}
+
 			let wrappedError = AccountError.wrapped(error, account)
-			if wrappedError.isCredentialsError, let basicCredentials = try? account.retrieveCredentials(type: .readerBasic), let endpoint = account.endpointURL {
-
-				self.caller.credentials = basicCredentials
-
-				do {
-					if let apiCredentials = try await caller.validateCredentials(endpoint: endpoint) {
-						try? account.storeCredentials(apiCredentials)
-						caller.credentials = apiCredentials
-						try await refreshAll()
+			if !didRetryCredentials, wrappedError.isCredentialsError {
+				if variant == .inoreader,
+				   let refreshCredentials = try? account.retrieveCredentials(type: .oauthRefreshToken),
+				   InoreaderOAuthConfiguration.isConfigured {
+					do {
+						let client = InoreaderOAuthConfiguration.currentOAuthClient()
+						let tokenResponse = try await caller.refreshInoreaderOAuthAccessToken(refreshToken: refreshCredentials.secret, client: client)
+						guard !account.isDeleted else {
+							return
+						}
+						if let rotatedRefreshToken = tokenResponse.refreshToken, !rotatedRefreshToken.isEmpty {
+							let updatedRefresh = Credentials(type: .oauthRefreshToken, username: refreshCredentials.username, secret: rotatedRefreshToken)
+							try? account.storeCredentials(updatedRefresh)
+						}
+						let updatedAccess = Credentials(type: .oauthAccessToken, username: refreshCredentials.username, secret: tokenResponse.accessToken)
+						try? account.storeCredentials(updatedAccess)
+						caller.credentials = updatedAccess
+						try await refreshAll(didRetryCredentials: true)
 						return
+					} catch {
+						Self.logger.error("ReaderAPIAccountDelegate: Inoreader OAuth refresh failed — error \(error.localizedDescription)")
+						throw wrappedError
 					}
-					throw wrappedError
-				} catch {
-					Self.logger.error("ReaderAPIAccountDelegate: refreshAll 2 — error \(error.localizedDescription)")
-					throw wrappedError
 				}
 
-			} else {
-				throw wrappedError
+				if let basicCredentials = try? account.retrieveCredentials(type: .readerBasic), let endpoint = account.endpointURL {
+					self.caller.credentials = basicCredentials
+
+					do {
+						if let apiCredentials = try await caller.validateCredentials(endpoint: endpoint) {
+							guard !account.isDeleted else {
+								return
+							}
+							try? account.storeCredentials(apiCredentials)
+							caller.credentials = apiCredentials
+							try await refreshAll(didRetryCredentials: true)
+							return
+						}
+						throw wrappedError
+					} catch {
+						Self.logger.error("ReaderAPIAccountDelegate: refreshAll 2 — error \(error.localizedDescription)")
+						throw wrappedError
+					}
+				}
 			}
+			throw wrappedError
 		}
 	}
 
@@ -688,16 +732,31 @@ final class ReaderAPIAccountDelegate: AccountDelegate {
 	}
 
 	func accountWillBeDeleted() {
+		caller.cancelAll()
+		refreshProgress.reset()
+		if variant == .inoreader, let account {
+			try? account.removeCredentials(type: .oauthAccessToken)
+			try? account.removeCredentials(type: .oauthRefreshToken)
+		}
 	}
 
 	static func validateCredentials(credentials: Credentials, endpoint: URL?) async throws -> Credentials? {
+		try await validateCredentials(credentials: credentials, endpoint: endpoint, variant: .generic)
+	}
+
+	static func validateCredentials(credentials: Credentials, endpoint: URL?, variant: ReaderAPIVariant) async throws -> Credentials? {
 		Self.logger.debug("ReaderAPIAccountDelegate: validateCredentials")
 
 		guard let endpoint else {
 			throw WebserviceError.noURL
 		}
 
+		if variant == .inoreader && !InoreaderOAuthConfiguration.isConfigured {
+			throw ReaderAPIAccountDelegateError.missingInoreaderAppCredentials
+		}
+
 		let caller = ReaderAPICaller(logger: Self.logger)
+		caller.variant = variant
 		caller.credentials = credentials
 		return try await caller.validateCredentials(endpoint: endpoint)
 	}
@@ -742,6 +801,10 @@ private extension ReaderAPIAccountDelegate {
 
 	func retrieveCredentialsIfNeeded(_ account: Account) {
 		if credentials == nil {
+			if variant == .inoreader, let oauthToken = try? account.retrieveCredentials(type: .oauthAccessToken) {
+				credentials = oauthToken
+				return
+			}
 			credentials = try? account.retrieveCredentials(type: .readerAPIKey)
 		}
 	}

@@ -28,6 +28,7 @@ final class AccountsPreferencesViewController: NSViewController {
 
 	private var sortedAccounts = [Account]()
 	private var isReloadingTable = false
+	private var inoreaderSetupSheetWindow: NSWindow?
 	private var selectedAccount: Account? {
 		account(at: tableView.selectedRow)
 	}
@@ -184,18 +185,21 @@ extension AccountsPreferencesViewController: AccountsPreferencesAddAccountDelega
 			addAccountWindowController = accountsFeedbinWindowController
 			accountsFeedbinWindowController.runSheetOnWindow(window)
 
-		case .freshRSS, .inoreader, .bazQux, .theOldReader:
+		case .freshRSS, .bazQux, .theOldReader:
 			let accountsReaderAPIWindowController = AccountsReaderAPIWindowController()
 			addAccountWindowController = accountsReaderAPIWindowController
 			accountsReaderAPIWindowController.accountType = accountType
 			accountsReaderAPIWindowController.runSheetOnWindow(window)
 
+		case .inoreader:
+			if InoreaderOAuthConfiguration.hasBuiltInCredentials {
+				startOAuthAuthorization(for: .inoreader, in: window)
+			} else {
+				presentInoreaderOAuthSetupSheet(in: window)
+			}
+
 		case .feedly:
-			let addAccount = OAuthAccountAuthorizationOperation(accountType: .feedly)
-			addAccount.delegate = self
-			addAccount.presentationAnchor = window
-			runAwaitingFeedlyLoginAlertModal(forLifetimeOf: addAccount)
-			MainThreadOperationQueue.shared.add(addAccount)
+			startOAuthAuthorization(for: .feedly, in: window)
 
 		case .newsBlur:
 			let accountsNewsBlurWindowController = AccountsNewsBlurWindowController()
@@ -204,14 +208,53 @@ extension AccountsPreferencesViewController: AccountsPreferencesAddAccountDelega
 		}
 	}
 
-	private func runAwaitingFeedlyLoginAlertModal(forLifetimeOf operation: OAuthAccountAuthorizationOperation) {
+	private func presentInoreaderOAuthSetupSheet(in window: NSWindow) {
+		let setupView = InoreaderOAuthSetupView(
+			isReauthorizing: false,
+			onCancel: { [weak self, weak window] in
+				if let window, let sheet = self?.inoreaderSetupSheetWindow {
+					window.endSheet(sheet, returnCode: .cancel)
+				}
+			},
+			onAuthorize: { [weak self, weak window] in
+				if let window, let sheet = self?.inoreaderSetupSheetWindow {
+					window.endSheet(sheet, returnCode: .OK)
+				}
+			}
+		)
+		let hostingController = NSHostingController(rootView: setupView)
+		let panel = NSWindow(contentViewController: hostingController)
+		panel.styleMask = [.titled, .closable]
+		panel.title = NSLocalizedString("Inoreader OAuth 2.0", comment: "Inoreader OAuth sheet title")
+		inoreaderSetupSheetWindow = panel
+
+		window.beginSheet(panel) { [weak self] response in
+			self?.inoreaderSetupSheetWindow = nil
+			if response == .OK {
+				self?.startOAuthAuthorization(for: .inoreader, in: window)
+			}
+		}
+	}
+
+	private func startOAuthAuthorization(for accountType: AccountType, in window: NSWindow) {
+		let addAccount = OAuthAccountAuthorizationOperation(accountType: accountType)
+		addAccount.delegate = self
+		addAccount.presentationAnchor = window
+		runAwaitingOAuthLoginAlertModal(for: accountType, lifetimeOf: addAccount)
+		MainThreadOperationQueue.shared.add(addAccount)
+	}
+
+	private func runAwaitingOAuthLoginAlertModal(for accountType: AccountType, lifetimeOf operation: OAuthAccountAuthorizationOperation) {
 		let alert = NSAlert()
 		alert.alertStyle = .informational
-		alert.messageText = NSLocalizedString("Waiting for access to Feedly",
-											  comment: "Alert title when adding a Feedly account and waiting for authorization from the user.")
+		let serviceName = accountType.displayName
+		let titleFormat = NSLocalizedString("Waiting for access to %@",
+											comment: "Alert title when adding an OAuth account and waiting for authorization from the user.")
+		alert.messageText = String(format: titleFormat, serviceName)
 
-		alert.informativeText = NSLocalizedString("A web browser will open the Feedly login for you to authorize access.",
-												  comment: "Alert informative text when adding a Feedly account and waiting for authorization from the user.")
+		let infoFormat = NSLocalizedString("A web browser will open the %@ login for you to authorize access.",
+										   comment: "Alert informative text when adding an OAuth account and waiting for authorization from the user.")
+		alert.informativeText = String(format: infoFormat, serviceName)
 
 		alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "Cancel button"))
 
@@ -282,11 +325,7 @@ private extension AccountsPreferencesViewController {
 			deleteButton.isEnabled = false
 			return
 		}
-		if selectedAccount == AccountManager.shared.defaultAccount {
-			deleteButton.isEnabled = false
-			return
-		}
-		deleteButton.isEnabled = !selectedAccount.refreshInProgress
+		deleteButton.isEnabled = selectedAccount != AccountManager.shared.defaultAccount
 	}
 
 	func showController(_ controller: NSViewController) {

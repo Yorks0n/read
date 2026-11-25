@@ -67,4 +67,12 @@ import Secrets
 
 	/// Resume network activity after a previous `suspendNetwork()`.
 	func resume()
+
+	/// Clears any idle no-change backoff so the next status sync checks the remote service immediately.
+	func resetStatusSyncBackoff()
+}
+
+extension AccountDelegate {
+
+	func resetStatusSyncBackoff() {}
 }

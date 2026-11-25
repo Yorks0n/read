@@ -100,6 +100,20 @@ struct AddAccountView: View {
 				LocalAccountView(didAddAccount: didAddAccount)
 			case .cloudKit:
 				CloudKitAccountView(didAddAccount: didAddAccount)
+			case .inoreader:
+				InoreaderOAuthSetupView(
+					isReauthorizing: false,
+					onCancel: {
+						presentedSheet = nil
+					},
+					onAuthorize: {
+						presentedSheet = nil
+						Task { @MainActor in
+							try? await Task.sleep(for: .milliseconds(350))
+							startOAuth(for: .inoreader)
+						}
+					}
+				)
 			default:
 				CredentialsAccountView(accountType: sheet.accountType, account: nil, didAddAccount: didAddAccount)
 			}
@@ -129,7 +143,9 @@ struct AddAccountView: View {
 	}
 
 	private func visibleAccountTypes(in group: AccountGroup) -> [AccountType] {
-		group.accountTypes.filter { !(AppDefaults.isDeveloperBuild && $0.isDeveloperRestricted) }
+		group.accountTypes.filter { accountType in
+			accountType.hasRequiredAppCredentials && !(AppDefaults.isDeveloperBuild && accountType.isDeveloperRestricted)
+		}
 	}
 
 	private func isDisabled(_ accountType: AccountType) -> Bool {
@@ -140,6 +156,12 @@ struct AddAccountView: View {
 		switch accountType {
 		case .feedly:
 			startOAuth(for: accountType)
+		case .inoreader:
+			if InoreaderOAuthConfiguration.hasBuiltInCredentials {
+				startOAuth(for: accountType)
+			} else {
+				presentedSheet = AccountSheet(accountType: accountType)
+			}
 		default:
 			presentedSheet = AccountSheet(accountType: accountType)
 		}

@@ -20,7 +20,7 @@ extension URLRequest {
 		}
 
 		let credentialsType = credentials.type
-		precondition(credentialsType == .readerBasic || credentialsType == .readerAPIKey)
+		precondition(credentialsType == .readerBasic || credentialsType == .readerAPIKey || credentialsType == .oauthAccessToken)
 
 		if credentialsType == .readerBasic {
 
@@ -36,6 +36,11 @@ extension URLRequest {
 		} else if credentialsType == .readerAPIKey {
 
 			let auth = "GoogleLogin auth=\(credentials.secret)"
+			setValue(auth, forHTTPHeaderField: HTTPRequestHeader.authorization)
+
+		} else if credentialsType == .oauthAccessToken {
+
+			let auth = "Bearer \(credentials.secret)"
 			setValue(auth, forHTTPHeaderField: HTTPRequestHeader.authorization)
 		}
 

@@ -224,7 +224,7 @@ import Images
 				}
 			} else {
 				refreshTimer?.update()
-				AccountManager.shared.syncArticleStatusAllWithoutWaiting()
+				AccountManager.shared.syncArticleStatusAllWithoutWaiting(ignoreBackoff: true)
 			}
 			return
 		}
@@ -232,7 +232,7 @@ import Images
 		let interval = AppDefaults.refreshInterval
 		if interval == .manually {
 			refreshTimer?.invalidate()
-			AccountManager.shared.syncArticleStatusAllWithoutWaiting()
+			AccountManager.shared.syncArticleStatusAllWithoutWaiting(ignoreBackoff: true)
 			return
 		}
 
@@ -245,7 +245,7 @@ import Images
 				}
 			} else {
 				refreshTimer?.update()
-				AccountManager.shared.syncArticleStatusAllWithoutWaiting()
+				AccountManager.shared.syncArticleStatusAllWithoutWaiting(ignoreBackoff: true)
 			}
 		} else {
 			if let refreshTimer {

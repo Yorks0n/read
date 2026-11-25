@@ -82,7 +82,9 @@ struct AccountsDetailView: View {
 					GridRow {
 						Color.clear
 							.gridCellUnsizedAxes([.horizontal, .vertical])
-						Button(String(localized: "Credentials", comment: "Credentials")) {
+						Button(account.type == .inoreader
+							   ? String(localized: "Re-authorize…", comment: "Re-authorize OAuth account")
+							   : String(localized: "Credentials", comment: "Credentials")) {
 							onCredentials?()
 						}
 						.padding(.top, 12)

@@ -320,11 +320,7 @@ enum AppDefaults {
 			if rawValue == 2 { // Legacy every-10-minutes value.
 				return .every15Minutes
 			}
-			#if os(iOS)
 			return RefreshInterval(rawValue: rawValue) ?? .every15Minutes
-			#else
-			return RefreshInterval(rawValue: rawValue) ?? .every2Hours
-			#endif
 		}
 		set {
 			UserDefaults.standard.set(newValue.rawValue, forKey: Key.refreshInterval)

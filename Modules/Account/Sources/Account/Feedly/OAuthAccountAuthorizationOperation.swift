@@ -21,13 +21,16 @@ import RSCore
 public enum OAuthAccountAuthorizationOperationError: LocalizedError, Sendable {
 	case duplicateAccount
 	case stateMismatch
+	case missingClientCredentials
 
 	public var errorDescription: String? {
 		switch self {
 		case .duplicateAccount:
-			return NSLocalizedString("There is already a Feedly account with that username created.", comment: "Duplicate Error")
+			return NSLocalizedString("There is already an account of this type with that username created.", comment: "Duplicate Error")
 		case .stateMismatch:
 			return NSLocalizedString("The authorization response didn’t match the authorization request.", comment: "OAuth - error description - state parameter in callback didn’t match the request.")
+		case .missingClientCredentials:
+			return NSLocalizedString("OAuth application credentials (App ID and App Key) are not configured.", comment: "OAuth - error description - missing client credentials.")
 		}
 	}
 }
@@ -81,6 +84,7 @@ public final class OAuthAccountAuthorizationOperation: MainThreadOperation, @unc
 	}
 
 	public weak var delegate: OAuthAccountAuthorizationOperationDelegate?
+	public var existingAccount: Account?
 
 	private struct SessionState: @unchecked Sendable {
 		var session: ASWebAuthenticationSession?
@@ -119,6 +123,14 @@ public final class OAuthAccountAuthorizationOperation: MainThreadOperation, @unc
 		let id = ActivityLog.shared.createActivity(owner: .app, kind: .validateCredentials, detail: "Authorizing \(accountType.displayName)")
 		ActivityLog.shared.didStart(id: id)
 		activityID = id
+
+		guard !oauthClient.id.isEmpty && !oauthClient.secret.isEmpty else {
+			let missingError: Error = (accountType == .inoreader)
+				? ReaderAPIAccountDelegateError.missingInoreaderAppCredentials
+				: OAuthAccountAuthorizationOperationError.missingClientCredentials
+			didEndAuthentication(url: nil, error: missingError)
+			return
+		}
 
 		let request = Account.oauthAuthorizationCodeGrantRequest(for: accountType, state: state)
 
@@ -271,14 +283,21 @@ private extension OAuthAccountAuthorizationOperation {
 
 	func saveAccount(for grant: OAuthAuthorizationGrant) {
 		Self.logger.debug("OAuthAccountAuthorizationOperation: saveAccount")
-		guard !AccountManager.shared.duplicateServiceAccount(type: accountType, username: grant.accessToken.username) else {
-			self.error = OAuthAccountAuthorizationOperationError.duplicateAccount
-			didComplete()
-			return
+
+		let isUpdatingExistingAccount = existingAccount != nil
+		if !isUpdatingExistingAccount {
+			guard !AccountManager.shared.duplicateServiceAccount(type: accountType, username: grant.accessToken.username) else {
+				self.error = OAuthAccountAuthorizationOperationError.duplicateAccount
+				didComplete()
+				return
+			}
 		}
 
-		let account = AccountManager.shared.createAccount(type: accountType)
+		let account = existingAccount ?? AccountManager.shared.createAccount(type: accountType)
 		do {
+			if accountType == .inoreader {
+				account.endpointURL = URL(string: ReaderAPIVariant.inoreader.host)
+			}
 
 			// Store the refresh token first because it sends this token to the account delegate.
 			if let token = grant.refreshToken {
@@ -291,7 +310,9 @@ private extension OAuthAccountAuthorizationOperation {
 			delegate?.oauthAccountAuthorizationOperation(self, didCreate: account)
 		} catch {
 			// Don’t leave behind an account with no credentials.
-			AccountManager.shared.deleteAccount(account)
+			if !isUpdatingExistingAccount {
+				AccountManager.shared.deleteAccount(account)
+			}
 			self.error = error
 		}
 

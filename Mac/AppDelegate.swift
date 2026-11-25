@@ -300,10 +300,12 @@ let appName = "Rillink"
 
 	func applicationDidBecomeActive(_ notification: Notification) {
 		fireOldTimers()
+		ArticleStatusSyncTimer.shared.syncOnForegroundIfNeeded()
 		AppNotification.postAppDidBecomeActive()
 	}
 
 	func applicationDidResignActive(_ notification: Notification) {
+		ArticleStatusSyncTimer.shared.flushPendingStatusesNow()
 		AppNotification.postAppDidGoToBackground()
 		saveState()
 	}
@@ -378,10 +380,10 @@ let appName = "Rillink"
 	}
 
 	@objc func willSleepNotification(_ note: Notification) {
-		// Pause feed refreshing while the Mac is asleep. Article status syncing is
-		// left running on purpose.
+		// Pause feed refreshing while the Mac is asleep. Flush pending read/star statuses before sleep.
 		Task { @MainActor in
 			refreshTimer?.suspend()
+			ArticleStatusSyncTimer.shared.flushPendingStatusesNow()
 		}
 	}
 
@@ -389,6 +391,7 @@ let appName = "Rillink"
 		Task { @MainActor in
 			refreshTimer?.resume()
 			ArticleStatusSyncTimer.shared.fireOldTimer()
+			ArticleStatusSyncTimer.shared.syncOnForegroundIfNeeded()
 		}
 	}
 
@@ -685,14 +688,6 @@ let appName = "Rillink"
 		saveLinkItem.keyEquivalentModifierMask = [.command, .shift]
 		saveLinkItem.target = self
 		fileMenu.insertItem(saveLinkItem, at: insertIndex)
-
-		let importEmailItem = NSMenuItem(
-			title: NSLocalizedString("Import Email (.eml)…", comment: "Menu item"),
-			action: #selector(importEmailFile(_:)),
-			keyEquivalent: ""
-		)
-		importEmailItem.target = self
-		fileMenu.insertItem(importEmailItem, at: insertIndex + 1)
 	}
 
 	@IBAction func showKeyboardShortcutsWindow(_ sender: Any?) {
