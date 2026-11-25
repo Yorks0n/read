@@ -19,6 +19,8 @@ import Account
 			} else {
 				return substituteContainerIfNeeded(account: account)
 			}
+		} else if let iCloudAccount = AccountManager.shared.iCloudAccount, iCloudAccount.isActive {
+			return substituteContainerIfNeeded(account: iCloudAccount)
 		} else if let account = AccountManager.shared.sortedActiveAccounts.first {
 			return substituteContainerIfNeeded(account: account)
 		} else {

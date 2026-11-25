@@ -77,11 +77,7 @@ import Images
 		if isFirstRun {
 			Self.logger.info("Is first run.")
 			AppDefaults.articleSwipeNavigationEnabled = false
-		}
-
-		if isFirstRun && !AccountManager.shared.anyAccountHasAtLeastOneFeed() {
-			let localAccount = AccountManager.shared.defaultAccount
-			DefaultFeedsImporter.importDefaultFeeds(account: localAccount)
+			AddCloudKitAccountUtilities.enableiCloudOnFirstRunIfAvailable()
 		}
 
 		registerBackgroundTasks()

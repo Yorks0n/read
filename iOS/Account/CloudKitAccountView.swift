@@ -59,13 +59,15 @@ struct CloudKitAccountView: View {
 	}
 
 	private func addAccount() {
-		guard AddCloudKitAccountUtilities.isiCloudDriveEnabled else {
-			iCloudDriveError = .iCloudDriveMissing
-			return
-		}
+		Task { @MainActor in
+			guard await AddCloudKitAccountUtilities.isCloudKitAccountAvailable() else {
+				iCloudDriveError = .iCloudDriveMissing
+				return
+			}
 
-		_ = AccountManager.shared.createAccount(type: .cloudKit)
-		dismiss()
-		didAddAccount()
+			_ = AddCloudKitAccountUtilities.activateDefaultiCloudAccount(deactivateEmptyLocalAccount: false)
+			dismiss()
+			didAddAccount()
+		}
 	}
 }

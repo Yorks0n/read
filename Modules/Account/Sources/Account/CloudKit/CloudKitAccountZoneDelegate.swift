@@ -19,6 +19,7 @@ final class CloudKitAcountZoneDelegate: CloudKitZoneDelegate {
 	private typealias UnclaimedFeed = (url: URL, name: String?, editedName: String?, homePageURL: String?, feedExternalID: String)
 	private var newUnclaimedFeeds = [String: [UnclaimedFeed]]()
 	private var existingUnclaimedFeeds = [String: [Feed]]()
+	private var knownAccountExternalIDs = Set<String>()
 
 	weak var account: Account?
 	weak var articlesZone: CloudKitArticlesZone?
@@ -28,9 +29,22 @@ final class CloudKitAcountZoneDelegate: CloudKitZoneDelegate {
 	/// Number of records deleted in the most recent sync.
 	private(set) var lastDeletedCount = 0
 
-	init(account: Account, articlesZone: CloudKitArticlesZone) {
+	@MainActor init(account: Account, articlesZone: CloudKitArticlesZone) {
 		self.account = account
 		self.articlesZone = articlesZone
+		if let externalID = account.externalID {
+			self.knownAccountExternalIDs.insert(externalID)
+		}
+	}
+
+	@MainActor func registerAccountExternalIDs(_ externalIDs: Set<String>) {
+		knownAccountExternalIDs.formUnion(externalIDs)
+		guard let account else {
+			return
+		}
+		for externalID in externalIDs {
+			claimUnclaimedFeeds(for: externalID, into: account)
+		}
 	}
 
 	@MainActor func cloudKitDidModify(changed: [CKRecord], deleted: [CloudKitRecordKey]) async throws {
@@ -47,12 +61,18 @@ final class CloudKitAcountZoneDelegate: CloudKitZoneDelegate {
 			}
 		}
 
-		for changedRecord in changed {
+		// Process containers before feeds so root account IDs and folders are registered first.
+		let changedContainers = changed.filter { $0.recordType == CloudKitAccountZone.CloudKitContainer.recordType }
+		let otherChanged = changed.filter { $0.recordType != CloudKitAccountZone.CloudKitContainer.recordType }
+
+		for changedRecord in changedContainers {
+			addOrUpdateContainer(changedRecord)
+		}
+
+		for changedRecord in otherChanged {
 			switch changedRecord.recordType {
 			case CloudKitAccountZone.CloudKitFeed.recordType:
 				addOrUpdateFeed(changedRecord)
-			case CloudKitAccountZone.CloudKitContainer.recordType:
-				addOrUpdateContainer(changedRecord)
 			default:
 				assertionFailure("Unknown record type: \(changedRecord.recordType)")
 			}
@@ -75,7 +95,7 @@ final class CloudKitAcountZoneDelegate: CloudKitZoneDelegate {
 			updateFeed(feed, name: name, editedName: editedName, homePageURL: homePageURL, containerExternalIDs: containerExternalIDs)
 		} else {
 			for containerExternalID in containerExternalIDs {
-				if let container = account.existingContainer(withExternalID: containerExternalID) {
+				if let container = resolveContainer(withExternalID: containerExternalID, in: account) {
 					createFeedIfNecessary(url: url, name: name, editedName: editedName, homePageURL: homePageURL, feedExternalID: record.externalID, container: container)
 				} else {
 					addNewUnclaimedFeed(url: url, name: name, editedName: editedName, homePageURL: homePageURL, feedExternalID: record.externalID, containerExternalID: containerExternalID)
@@ -96,9 +116,17 @@ final class CloudKitAcountZoneDelegate: CloudKitZoneDelegate {
 	@MainActor func addOrUpdateContainer(_ record: CKRecord) {
 		guard let account = account,
 			let name = record[CloudKitAccountZone.CloudKitContainer.Fields.name] as? String,
-			let isAccount = record[CloudKitAccountZone.CloudKitContainer.Fields.isAccount] as? String,
-			isAccount != "1" else {
+			let isAccount = record[CloudKitAccountZone.CloudKitContainer.Fields.isAccount] as? String else {
 				return
+		}
+
+		if isAccount == "1" {
+			knownAccountExternalIDs.insert(record.externalID)
+			if account.externalID == nil {
+				account.externalID = record.externalID
+			}
+			claimUnclaimedFeeds(for: record.externalID, into: account)
+			return
 		}
 
 		var folder = account.existingFolder(withExternalID: record.externalID)
@@ -110,28 +138,7 @@ final class CloudKitAcountZoneDelegate: CloudKitZoneDelegate {
 		}
 
 		guard let container = folder, let containerExternalID = container.externalID else { return }
-
-		if let newUnclaimedFeeds = newUnclaimedFeeds[containerExternalID] {
-			for newUnclaimedFeed in newUnclaimedFeeds {
-				createFeedIfNecessary(url: newUnclaimedFeed.url,
-										 name: newUnclaimedFeed.name,
-										 editedName: newUnclaimedFeed.editedName,
-										 homePageURL: newUnclaimedFeed.homePageURL,
-										 feedExternalID: newUnclaimedFeed.feedExternalID,
-										 container: container)
-			}
-
-			self.newUnclaimedFeeds.removeValue(forKey: containerExternalID)
-		}
-
-		if let existingUnclaimedFeeds = existingUnclaimedFeeds[containerExternalID] {
-			for existingUnclaimedFeed in existingUnclaimedFeeds {
-				// Clear the top-level safety-net fallback (no-op if not there) so we don't leave a duplicate.
-				account.removeFeedFromTreeAtTopLevel(existingUnclaimedFeed)
-				container.addFeedToTreeAtTopLevel(existingUnclaimedFeed)
-			}
-			self.existingUnclaimedFeeds.removeValue(forKey: containerExternalID)
-		}
+		claimUnclaimedFeeds(for: containerExternalID, into: container)
 	}
 
 	@MainActor func removeContainer(_ externalID: String) {
@@ -144,6 +151,44 @@ final class CloudKitAcountZoneDelegate: CloudKitZoneDelegate {
 
 private extension CloudKitAcountZoneDelegate {
 
+	@MainActor func resolveContainer(withExternalID externalID: String, in account: Account) -> Container? {
+		if let container = account.existingContainer(withExternalID: externalID) {
+			return container
+		}
+		if knownAccountExternalIDs.contains(externalID) {
+			return account
+		}
+		return nil
+	}
+
+	@MainActor func claimUnclaimedFeeds(for containerExternalID: String, into container: Container) {
+		guard let account else {
+			return
+		}
+		if let unclaimed = newUnclaimedFeeds[containerExternalID] {
+			for newUnclaimedFeed in unclaimed {
+				createFeedIfNecessary(url: newUnclaimedFeed.url,
+									  name: newUnclaimedFeed.name,
+									  editedName: newUnclaimedFeed.editedName,
+									  homePageURL: newUnclaimedFeed.homePageURL,
+									  feedExternalID: newUnclaimedFeed.feedExternalID,
+									  container: container)
+			}
+			self.newUnclaimedFeeds.removeValue(forKey: containerExternalID)
+		}
+
+		if let unclaimed = existingUnclaimedFeeds[containerExternalID] {
+			for existingUnclaimedFeed in unclaimed {
+				// Clear the top-level safety-net fallback (no-op if not there) so we don't leave a duplicate.
+				if container !== account {
+					account.removeFeedFromTreeAtTopLevel(existingUnclaimedFeed)
+				}
+				container.addFeedToTreeAtTopLevel(existingUnclaimedFeed)
+			}
+			self.existingUnclaimedFeeds.removeValue(forKey: containerExternalID)
+		}
+	}
+
 	@MainActor func updateFeed(_ feed: Feed, name: String?, editedName: String?, homePageURL: String?, containerExternalIDs: [String]) {
 		guard let account = account else { return }
 
@@ -154,7 +199,14 @@ private extension CloudKitAcountZoneDelegate {
 		let existingContainers = account.existingContainers(withFeed: feed)
 		let existingContainerExternalIds = existingContainers.compactMap { $0.externalID }
 
-		let diff = containerExternalIDs.difference(from: existingContainerExternalIds)
+		let normalizedContainerExternalIDs: [String] = containerExternalIDs.map { externalID in
+			if knownAccountExternalIDs.contains(externalID), let canonicalAccountID = account.externalID {
+				return canonicalAccountID
+			}
+			return externalID
+		}
+
+		let diff = normalizedContainerExternalIDs.difference(from: existingContainerExternalIds)
 
 		for change in diff {
 			switch change {
@@ -163,7 +215,7 @@ private extension CloudKitAcountZoneDelegate {
 					container.removeFeedFromTreeAtTopLevel(feed)
 				}
 			case .insert(_, let externalID, _):
-				if let container = account.existingContainer(withExternalID: externalID) {
+				if let container = resolveContainer(withExternalID: externalID, in: account) {
 					container.addFeedToTreeAtTopLevel(feed)
 				} else {
 					addExistingUnclaimedFeed(feed, containerExternalID: externalID)

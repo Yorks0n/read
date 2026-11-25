@@ -42,17 +42,22 @@ final class AccountsAddCloudKitWindowController: NSWindowController {
 	@IBAction func create(_ sender: Any) {
 		assert(!AccountManager.shared.hasiCloudAccount)
 
-		guard AddCloudKitAccountUtilities.isiCloudDriveEnabled else {
-			presentError(AddCloudKitAccountError.iCloudDriveMissing)
-			return
-		}
+		Task { @MainActor [weak self] in
+			guard let self else {
+				return
+			}
+			guard await AddCloudKitAccountUtilities.isCloudKitAccountAvailable() else {
+				self.presentError(AddCloudKitAccountError.iCloudDriveMissing)
+				return
+			}
 
-		assert(hostWindow != nil && window != nil)
-		guard let hostWindow, let window else {
-			return
-		}
+			assert(self.hostWindow != nil && self.window != nil)
+			guard let hostWindow = self.hostWindow, let window = self.window else {
+				return
+			}
 
-		_ = AccountManager.shared.createAccount(type: .cloudKit)
-		hostWindow.endSheet(window, returnCode: NSApplication.ModalResponse.OK)
+			_ = AddCloudKitAccountUtilities.activateDefaultiCloudAccount(deactivateEmptyLocalAccount: false)
+			hostWindow.endSheet(window, returnCode: NSApplication.ModalResponse.OK)
+		}
 	}
 }

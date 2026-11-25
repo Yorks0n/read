@@ -27,7 +27,8 @@ struct AddFolderView: View {
 		self.accounts = accounts
 
 		let rememberedAccount = accounts.first { $0.accountID == AppDefaults.addFolderAccountID }
-		self._selectedAccountID = State(initialValue: (rememberedAccount ?? accounts.first)?.accountID ?? "")
+		let preferredDefaultAccount = accounts.first { $0.type == .cloudKit } ?? accounts.first
+		self._selectedAccountID = State(initialValue: (rememberedAccount ?? preferredDefaultAccount)?.accountID ?? "")
 	}
 
 	var body: some View {

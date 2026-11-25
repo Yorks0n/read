@@ -180,6 +180,7 @@ public extension CloudKitZone {
 		var pageStartIndex = 0
 
 		let op = CKQueryOperation(query: ckQuery)
+		op.zoneID = zoneID
 		op.qualityOfService = Self.qualityOfService
 
 		if let desiredKeys {
@@ -488,6 +489,7 @@ public extension CloudKitZone {
 		var records = [CKRecord]()
 
 		let op = CKQueryOperation(query: ckQuery)
+		op.zoneID = zoneID
 		op.qualityOfService = Self.qualityOfService
 		op.recordMatchedBlock = { _, result in
 			Task { @MainActor in

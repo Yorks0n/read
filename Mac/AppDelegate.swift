@@ -167,11 +167,7 @@ let appName = "Rillink"
 		let isFirstRun = AppDefaults.isFirstRun
 		if isFirstRun {
 			Self.logger.debug("Is first run.")
-		}
-		let localAccount = AccountManager.shared.defaultAccount
-		if isFirstRun && !AccountManager.shared.anyAccountHasAtLeastOneFeed() {
-			// Import default feeds.
-			DefaultFeedsImporter.importDefaultFeeds(account: localAccount)
+			AddCloudKitAccountUtilities.enableiCloudOnFirstRunIfAvailable()
 		}
 
 		updateColumnLayoutMenuItem()

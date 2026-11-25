@@ -39,10 +39,30 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 
 	private let syncDatabase: SyncDatabase
 
-	private let container: CKContainer = {
-		let orgID = Bundle.main.object(forInfoDictionaryKey: "OrganizationIdentifier") as! String
-		return CKContainer(identifier: "iCloud.\(orgID).Rillink")
-	}()
+	static func containerIdentifier() -> String {
+		let orgID = Bundle.main.object(forInfoDictionaryKey: "OrganizationIdentifier") as? String ?? "com.yorks0n"
+		return "iCloud.\(orgID).Rillink"
+	}
+
+	static func makeContainer() -> CKContainer {
+		CKContainer(identifier: containerIdentifier())
+	}
+
+	static func isCloudKitAvailable() async -> Bool {
+		guard !Platform.isRunningUnitTests else {
+			return false
+		}
+		do {
+			let status = try await makeContainer().accountStatus()
+			return status == .available
+		} catch {
+			logger.error("CloudKitAccountDelegate: accountStatus check failed: \(error.localizedDescription, privacy: .public)")
+			return false
+		}
+	}
+
+	private let container: CKContainer = CloudKitAccountDelegate.makeContainer()
+	private var initializationTask: Task<Void, Error>?
 
 	private let accountZone: CloudKitAccountZone
 	private let articlesZone: CloudKitArticlesZone
@@ -267,7 +287,7 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 			return
 		}
 		if account.externalID == nil {
-			account.externalID = try await accountZone.findOrCreateAccount()
+			try await ensureAccountAndZonesInitialized(for: account)
 		}
 		guard let rootExternalID = account.externalID else {
 			return
@@ -694,20 +714,37 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 
 		// Check to see if this is a new account and initialize anything we need
 		if account.externalID == nil {
-			Task {
+			Task { [weak self] in
+				guard let self, let account = self.account else {
+					return
+				}
+				if let unavailableError = await self.iCloudAccountUnavailableError() {
+					if !self.iCloudAccountIsUnavailable {
+						self.iCloudAccountIsUnavailable = true
+						account.postSyncError(unavailableError, operation: "Creating account")
+					}
+					return
+				}
+				self.iCloudAccountIsUnavailable = false
+
 				do {
-					let externalID = try await accountZone.findOrCreateAccount()
-					account.externalID = externalID
+					try await self.ensureAccountAndZonesInitialized(for: account)
 					try? await self.initialRefreshAll(for: account)
 				} catch {
-					Self.logger.error("CloudKitAccountDelegate: \(#function, privacy: .public) error: \(error.localizedDescription)")
-					if let account = self.account {
-						account.postSyncError(error, operation: "Creating account")
-					}
+					Self.logger.error("CloudKitAccountDelegate: accountDidInitialize error: \(error.localizedDescription)")
+					account.postSyncError(error, operation: "Creating account")
 				}
 			}
-			subscribeToZoneChangesWithActivity(account: account, zone: accountZone)
-			subscribeToZoneChangesWithActivity(account: account, zone: articlesZone)
+		} else if !isZoneSubscribed(accountZone) || !isZoneSubscribed(articlesZone) {
+			Task { [weak self] in
+				guard let self, let account = self.account else {
+					return
+				}
+				guard await self.iCloudAccountUnavailableError() == nil else {
+					return
+				}
+				await self.ensureZoneSubscriptions(for: account)
+			}
 		}
 
 	}
@@ -716,6 +753,8 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 		Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public)")
 		accountZone.resetChangeToken()
 		articlesZone.resetChangeToken()
+		setZoneSubscribed(false, for: accountZone)
+		setZoneSubscribed(false, for: articlesZone)
 		Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public) did complete")
 	}
 
@@ -793,8 +832,9 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 		feed.editedName = name
 		account.addFeedToTreeAtTopLevel(feed)
 
-		if !iCloudAccountIsUnavailable, account.externalID != nil {
+		if !iCloudAccountIsUnavailable {
 			do {
+				try await ensureContainerExternalID(for: account, in: account)
 				let externalID = try await accountZone.createFeed(url: url, name: name, editedName: name, homePageURL: nil, container: account)
 				feed.externalID = externalID
 			} catch {
@@ -890,25 +930,82 @@ private extension CloudKitAccountDelegate {
 
 private extension CloudKitAccountDelegate {
 
-	/// Push-subscription setup runs once per zone at first iCloud account add.
-	/// Wraps it in an activity so silent failures (offline, account issues) become
-	/// visible — without it, a failed subscription means no future remote pushes.
-	func subscribeToZoneChangesWithActivity(account: Account, zone: any CloudKitZone) {
-		let zoneName = zone.zoneID.zoneName
-		Task { [weak self] in
+	private func zoneSubscriptionKey(for zone: any CloudKitZone) -> String {
+		"cloudkit.subscribed.\(zone.zoneID.zoneName).\(zone.zoneID.ownerName)"
+	}
+
+	private func isZoneSubscribed(_ zone: any CloudKitZone) -> Bool {
+		UserDefaults.standard.bool(forKey: zoneSubscriptionKey(for: zone))
+	}
+
+	private func setZoneSubscribed(_ subscribed: Bool, for zone: any CloudKitZone) {
+		if subscribed {
+			UserDefaults.standard.set(true, forKey: zoneSubscriptionKey(for: zone))
+		} else {
+			UserDefaults.standard.removeObject(forKey: zoneSubscriptionKey(for: zone))
+		}
+	}
+
+	/// Ensures the CloudKit `Account` zone and root container exist (adopting any existing
+	/// iCloud configuration or initializing fresh iCloud storage when empty), ensures the
+	/// `Articles` zone is created on fresh bootstrap, and registers zone push subscriptions.
+	func ensureAccountAndZonesInitialized(for account: Account) async throws {
+		if let existingTask = initializationTask {
+			try await existingTask.value
+			return
+		}
+
+		let task = Task { @MainActor [weak self] in
 			guard let self else {
 				return
 			}
-			do {
-				try await account.logActivity(kind: .subscribeToCloudKitZone, detail: zoneName) {
-					try await zone.subscribeToZoneChanges()
+			if account.externalID == nil {
+				let discovery = try await self.accountZone.findOrCreateAccount()
+				account.externalID = discovery.externalID
+				if let accountZoneDelegate = self.accountZone.delegate as? CloudKitAcountZoneDelegate {
+					accountZoneDelegate.registerAccountExternalIDs(discovery.allAccountExternalIDs)
 				}
-			} catch {
-				Self.logger.error("CloudKitAccountDelegate: subscribeToZoneChanges \(zoneName, privacy: .public) error: \(error.localizedDescription)")
-				if let account = self.account {
-					account.postSyncError(error, operation: "Subscribing to zone changes")
+				if discovery.didCreateNewAccount {
+					// Initialize the Articles zone up front when bootstrapping fresh iCloud storage.
+					try? await self.articlesZone.createZoneRecord()
 				}
+			} else if let externalID = account.externalID,
+					  let accountZoneDelegate = self.accountZone.delegate as? CloudKitAcountZoneDelegate {
+				accountZoneDelegate.registerAccountExternalIDs([externalID])
 			}
+
+			await self.ensureZoneSubscriptions(for: account)
+		}
+
+		initializationTask = task
+		defer {
+			initializationTask = nil
+		}
+		try await task.value
+	}
+
+	func ensureZoneSubscriptions(for account: Account) async {
+		if !isZoneSubscribed(accountZone) {
+			await subscribeToZoneChangesWithActivity(account: account, zone: accountZone)
+		}
+		if !isZoneSubscribed(articlesZone) {
+			await subscribeToZoneChangesWithActivity(account: account, zone: articlesZone)
+		}
+	}
+
+	/// Push-subscription setup runs per zone until confirmed.
+	/// Wraps it in an activity so silent failures (offline, account issues) become
+	/// visible — without it, a failed subscription means no future remote pushes.
+	func subscribeToZoneChangesWithActivity(account: Account, zone: any CloudKitZone) async {
+		let zoneName = zone.zoneID.zoneName
+		do {
+			try await account.logActivity(kind: .subscribeToCloudKitZone, detail: zoneName) {
+				try await zone.subscribeToZoneChanges()
+			}
+			setZoneSubscribed(true, for: zone)
+		} catch {
+			Self.logger.error("CloudKitAccountDelegate: subscribeToZoneChanges \(zoneName, privacy: .public) error: \(error.localizedDescription)")
+			account.postSyncError(error, operation: "Subscribing to zone changes")
 		}
 	}
 }
@@ -990,11 +1087,19 @@ private extension CloudKitAccountDelegate {
 		// no iCloud, and syncing catches up on a later refresh.
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/4115>
 		do {
+			if account.externalID == nil || !isZoneSubscribed(accountZone) || !isZoneSubscribed(articlesZone) {
+				try await ensureAccountAndZonesInitialized(for: account)
+			}
 			try await activityLog.logActivity(owner: owner, kind: .refreshFeedList, detail: fetchChangesDetail) {
 				try await accountZone.fetchChangesInZone()
 			}
 		} catch {
 			if case CloudKitZoneError.userDeletedZone = error {
+				account.externalID = nil
+				accountZone.resetChangeToken()
+				articlesZone.resetChangeToken()
+				setZoneSubscribed(false, for: accountZone)
+				setZoneSubscribed(false, for: articlesZone)
 				account.removeFeedsFromTreeAtTopLevel(account.topLevelFeeds)
 				for folder in account.folders ?? Set<Folder>() {
 					account.removeFolderFromTree(folder)
@@ -1145,7 +1250,7 @@ private extension CloudKitAccountDelegate {
 			return
 		}
 		if container is Account {
-			account.externalID = try await accountZone.findOrCreateAccount()
+			try await ensureAccountAndZonesInitialized(for: account)
 		} else if let folder = container as? Folder {
 			folder.externalID = try await accountZone.createFolder(name: folder.nameForDisplay)
 		}

@@ -55,6 +55,8 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 	private init() {}
 
 	func start() {
+		syncFromUbiquitousStoreIfNeeded()
+
 		NotificationCenter.default.addObserver(
 			self,
 			selector: #selector(ubiquitousStoreDidChange(_:)),
@@ -228,9 +230,18 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 		return feed
 	}
 
-	@objc private func ubiquitousStoreDidChange(_ notification: Notification) {
-		if let kvsRaw = NSUbiquitousKeyValueStore.default.string(forKey: Self.defaultExtractionModeKey) {
+	private func syncFromUbiquitousStoreIfNeeded() {
+		if UserDefaults.standard.string(forKey: Self.defaultExtractionModeKey) == nil,
+		   let kvsRaw = NSUbiquitousKeyValueStore.default.string(forKey: Self.defaultExtractionModeKey) {
 			UserDefaults.standard.set(kvsRaw, forKey: Self.defaultExtractionModeKey)
+		}
+	}
+
+	@objc nonisolated private func ubiquitousStoreDidChange(_ notification: Notification) {
+		Task { @MainActor in
+			if let kvsRaw = NSUbiquitousKeyValueStore.default.string(forKey: Self.defaultExtractionModeKey) {
+				UserDefaults.standard.set(kvsRaw, forKey: Self.defaultExtractionModeKey)
+			}
 		}
 	}
 }

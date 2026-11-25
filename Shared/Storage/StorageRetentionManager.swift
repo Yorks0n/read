@@ -309,16 +309,18 @@ private extension StorageRetentionManager {
 		}
 	}
 
-	@objc func ubiquitousStoreDidChange(_ notification: Notification) {
-		let store = NSUbiquitousKeyValueStore.default
-		let defaults = UserDefaults.standard
-		if store.object(forKey: ArticleRetentionPolicy.unreadRetentionDaysKey) != nil {
-			let raw = Int(store.longLong(forKey: ArticleRetentionPolicy.unreadRetentionDaysKey))
-			defaults.set(raw, forKey: ArticleRetentionPolicy.unreadRetentionDaysKey)
-		}
-		if store.object(forKey: ArticleRetentionPolicy.readRetentionDaysKey) != nil {
-			let raw = Int(store.longLong(forKey: ArticleRetentionPolicy.readRetentionDaysKey))
-			defaults.set(raw, forKey: ArticleRetentionPolicy.readRetentionDaysKey)
+	@objc nonisolated func ubiquitousStoreDidChange(_ notification: Notification) {
+		Task { @MainActor in
+			let store = NSUbiquitousKeyValueStore.default
+			let defaults = UserDefaults.standard
+			if store.object(forKey: ArticleRetentionPolicy.unreadRetentionDaysKey) != nil {
+				let raw = Int(store.longLong(forKey: ArticleRetentionPolicy.unreadRetentionDaysKey))
+				defaults.set(raw, forKey: ArticleRetentionPolicy.unreadRetentionDaysKey)
+			}
+			if store.object(forKey: ArticleRetentionPolicy.readRetentionDaysKey) != nil {
+				let raw = Int(store.longLong(forKey: ArticleRetentionPolicy.readRetentionDaysKey))
+				defaults.set(raw, forKey: ArticleRetentionPolicy.readRetentionDaysKey)
+			}
 		}
 	}
 

@@ -44,6 +44,10 @@ import ActivityLog
 	nonisolated static let cloudKitAutoDeleteStaleStatusesKey = "nnw.cloudKitAutoDeleteStaleStatuses"
 	nonisolated static let cloudKitLastCleanUpDateKey = "cloudkit.lastCleanUpDate"
 
+	public static func isCloudKitAvailable() async -> Bool {
+		await CloudKitAccountDelegate.isCloudKitAvailable()
+	}
+
 	public var syncArticleContentForUnreadArticles: Bool {
 		get {
 			assert(Thread.isMainThread)
@@ -52,7 +56,7 @@ import ActivityLog
 		set {
 			assert(Thread.isMainThread)
 			UserDefaults.standard.set(newValue, forKey: Self.syncArticleContentForUnreadArticlesKey)
-			if Platform.deviceHasiCloudAccount {
+			if !Platform.isRunningUnitTests {
 				NSUbiquitousKeyValueStore.default.set(newValue, forKey: Self.syncArticleContentForUnreadArticlesKey)
 			}
 		}
@@ -65,7 +69,7 @@ import ActivityLog
 				let raw = UserDefaults.standard.integer(forKey: Self.cloudKitAutoCleanUpDaysKey)
 				return CloudKitAutoCleanUpInterval(rawValue: raw) ?? .weekly
 			}
-			if Platform.deviceHasiCloudAccount,
+			if !Platform.isRunningUnitTests,
 			   NSUbiquitousKeyValueStore.default.object(forKey: Self.cloudKitAutoCleanUpDaysKey) != nil {
 				let raw = Int(NSUbiquitousKeyValueStore.default.longLong(forKey: Self.cloudKitAutoCleanUpDaysKey))
 				let interval = CloudKitAutoCleanUpInterval(rawValue: raw) ?? .weekly
@@ -77,7 +81,7 @@ import ActivityLog
 		set {
 			assert(Thread.isMainThread)
 			UserDefaults.standard.set(newValue.rawValue, forKey: Self.cloudKitAutoCleanUpDaysKey)
-			if Platform.deviceHasiCloudAccount {
+			if !Platform.isRunningUnitTests {
 				NSUbiquitousKeyValueStore.default.set(Int64(newValue.rawValue), forKey: Self.cloudKitAutoCleanUpDaysKey)
 			}
 		}
@@ -89,7 +93,7 @@ import ActivityLog
 			if UserDefaults.standard.object(forKey: Self.cloudKitAutoDeleteStaleStatusesKey) != nil {
 				return UserDefaults.standard.bool(forKey: Self.cloudKitAutoDeleteStaleStatusesKey)
 			}
-			if Platform.deviceHasiCloudAccount,
+			if !Platform.isRunningUnitTests,
 			   NSUbiquitousKeyValueStore.default.object(forKey: Self.cloudKitAutoDeleteStaleStatusesKey) != nil {
 				let value = NSUbiquitousKeyValueStore.default.bool(forKey: Self.cloudKitAutoDeleteStaleStatusesKey)
 				UserDefaults.standard.set(value, forKey: Self.cloudKitAutoDeleteStaleStatusesKey)
@@ -100,7 +104,7 @@ import ActivityLog
 		set {
 			assert(Thread.isMainThread)
 			UserDefaults.standard.set(newValue, forKey: Self.cloudKitAutoDeleteStaleStatusesKey)
-			if Platform.deviceHasiCloudAccount {
+			if !Platform.isRunningUnitTests {
 				NSUbiquitousKeyValueStore.default.set(newValue, forKey: Self.cloudKitAutoDeleteStaleStatusesKey)
 			}
 		}
@@ -224,12 +228,11 @@ import ActivityLog
 		readAccountsFromDisk()
 
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUbiquitousKeyValueStoreDidChangeExternally(_:)), name: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: NSUbiquitousKeyValueStore.default)
-		if Platform.deviceHasiCloudAccount {
+		if !Platform.isRunningUnitTests {
 			NSUbiquitousKeyValueStore.default.synchronize()
 		}
 
 		migrateSyncArticleContentForUnreadArticlesSetting(hasiCloudAccount: hasiCloudAccount)
-		seedSyncArticleContentForUnreadArticlesInUbiquitousKeyValueStore()
 	}
 
 	public func start() {
@@ -658,17 +661,12 @@ private extension AccountManager {
 	func migrateSyncArticleContentForUnreadArticlesSetting(hasiCloudAccount: Bool) {
 		assert(Thread.isMainThread)
 		// syncArticleContentForUnreadArticles should be set to false unless
-		// the user already has an iCloud account.
+		// the user already has an iCloud account or synced a value via iCloud KVS.
 		guard UserDefaults.standard.object(forKey: Self.syncArticleContentForUnreadArticlesKey) == nil else {
 			return
 		}
 
 		guard !Platform.isRunningUnitTests else {
-			return
-		}
-
-		guard Platform.deviceHasiCloudAccount else {
-			syncArticleContentForUnreadArticles = false
 			return
 		}
 
@@ -679,21 +677,7 @@ private extension AccountManager {
 			return
 		}
 
-		syncArticleContentForUnreadArticles = hasiCloudAccount
-	}
-
-	func seedSyncArticleContentForUnreadArticlesInUbiquitousKeyValueStore() {
-		assert(Thread.isMainThread)
-		guard !Platform.isRunningUnitTests else {
-			return
-		}
-		guard Platform.deviceHasiCloudAccount else {
-			return
-		}
-		guard NSUbiquitousKeyValueStore.default.object(forKey: Self.syncArticleContentForUnreadArticlesKey) == nil else {
-			return
-		}
-		NSUbiquitousKeyValueStore.default.set(syncArticleContentForUnreadArticles, forKey: Self.syncArticleContentForUnreadArticlesKey)
+		UserDefaults.standard.set(hasiCloudAccount, forKey: Self.syncArticleContentForUnreadArticlesKey)
 	}
 
 	func updateUnreadCount() {

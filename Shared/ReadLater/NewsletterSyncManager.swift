@@ -33,6 +33,7 @@ import EmailImporter
 
 	func start() {
 		AccountManager.shared.newsletterRefresher = self
+		syncFromUbiquitousStoreIfNeeded()
 		NotificationCenter.default.addObserver(
 			self,
 			selector: #selector(ubiquitousStoreDidChange(_:)),
@@ -297,12 +298,25 @@ import EmailImporter
 		"\(Self.cursorDefaultsPrefix)\(accountID).\(mailbox)"
 	}
 
-	@objc private func ubiquitousStoreDidChange(_ notification: Notification) {
-		if let kvsData = NSUbiquitousKeyValueStore.default.data(forKey: Self.configDefaultsKey) {
+	private func syncFromUbiquitousStoreIfNeeded() {
+		if UserDefaults.standard.data(forKey: Self.configDefaultsKey) == nil,
+		   let kvsData = NSUbiquitousKeyValueStore.default.data(forKey: Self.configDefaultsKey) {
 			UserDefaults.standard.set(kvsData, forKey: Self.configDefaultsKey)
 		}
-		if let kvsDismissed = NSUbiquitousKeyValueStore.default.array(forKey: Self.dismissedUniqueIDsKey) as? [String] {
+		if UserDefaults.standard.stringArray(forKey: Self.dismissedUniqueIDsKey) == nil,
+		   let kvsDismissed = NSUbiquitousKeyValueStore.default.array(forKey: Self.dismissedUniqueIDsKey) as? [String] {
 			UserDefaults.standard.set(kvsDismissed, forKey: Self.dismissedUniqueIDsKey)
+		}
+	}
+
+	@objc nonisolated private func ubiquitousStoreDidChange(_ notification: Notification) {
+		Task { @MainActor in
+			if let kvsData = NSUbiquitousKeyValueStore.default.data(forKey: Self.configDefaultsKey) {
+				UserDefaults.standard.set(kvsData, forKey: Self.configDefaultsKey)
+			}
+			if let kvsDismissed = NSUbiquitousKeyValueStore.default.array(forKey: Self.dismissedUniqueIDsKey) as? [String] {
+				UserDefaults.standard.set(kvsDismissed, forKey: Self.dismissedUniqueIDsKey)
+			}
 		}
 	}
 }

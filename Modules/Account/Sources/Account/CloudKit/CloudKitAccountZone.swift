@@ -29,6 +29,14 @@ enum CloudKitAccountZoneError: LocalizedError {
 	var delegate: CloudKitZoneDelegate?
 	var fetchChangesPageHandler: CloudKitZoneFetchPageHandler?
 
+	static let defaultAccountRecordName = "Account"
+
+	struct AccountDiscoveryResult: Sendable {
+		let externalID: String
+		let allAccountExternalIDs: Set<String>
+		let didCreateNewAccount: Bool
+	}
+
 	struct CloudKitFeed {
 		static let recordType = "AccountWebFeed"
 		struct Fields {
@@ -194,70 +202,23 @@ enum CloudKitAccountZoneError: LocalizedError {
 		let predicate = NSPredicate(format: "containerExternalIDs CONTAINS %@", folderExternalID)
 		let ckQuery = CKQuery(recordType: CloudKitFeed.recordType, predicate: predicate)
 
-		let records = try await query(ckQuery)
-		return records.map { $0.externalID }
-	}
-
-	private func findOrCreateAccount(completion: @escaping @Sendable (Result<String, Error>) -> Void) {
-		let predicate = NSPredicate(format: "isAccount = \"1\"")
-		let ckQuery = CKQuery(recordType: CloudKitContainer.recordType, predicate: predicate)
-
-		guard let database else {
-			completion(.failure(CloudKitZoneError.unknown))
-			return
-		}
-
-		database.fetch(withQuery: ckQuery, inZoneWith: zoneID, desiredKeys: nil, resultsLimit: CKQueryOperation.maximumResults) { [weak self] result in
-			Task { @MainActor [weak self] in
-				guard let self else {
-					completion(.failure(CloudKitZoneError.unknown))
-					return
-				}
-
-				switch result {
-				case .success(let (matchResults, _)):
-					let records = matchResults.compactMap { try? $0.1.get() }
-					if !records.isEmpty {
-						completion(.success(records[0].externalID))
-					} else {
-						do {
-							let externalID = try await self.createContainer(name: "Account", isAccount: true)
-							completion(.success(externalID))
-						} catch let createError {
-							completion(.failure(createError))
-						}
+		do {
+			let records = try await query(ckQuery)
+			return records.map { $0.externalID }
+		} catch {
+			if let ckError = ((error as? CloudKitError)?.error as? CKError) ?? (error as? CKError),
+			   ckError.code == .invalidArguments {
+				let allRecords = try await fetchAllRecordsInZone()
+				return allRecords.compactMap { record in
+					guard record.recordType == CloudKitFeed.recordType,
+						  let containerExternalIDs = record[CloudKitFeed.Fields.containerExternalIDs] as? [String],
+						  containerExternalIDs.contains(folderExternalID) else {
+						return nil
 					}
-				case .failure(let error):
-					switch CloudKitZoneResult.resolve(error) {
-					case .success:
-						do {
-							let externalID = try await self.createContainer(name: "Account", isAccount: true)
-							completion(.success(externalID))
-						} catch let createError {
-							completion(.failure(createError))
-						}
-					case .retry(let timeToWait):
-						await self.delaySeconds(timeToWait)
-						self.findOrCreateAccount(completion: completion)
-					case .zoneNotFound, .userDeletedZone:
-						self.createZoneRecord { result in
-							switch result {
-							case .success:
-								self.findOrCreateAccount(completion: completion)
-							case .failure(let error):
-								completion(.failure(CloudKitError(error)))
-							}
-						}
-					default:
-						do {
-							let externalID = try await self.createContainer(name: "Account", isAccount: true)
-							completion(.success(externalID))
-						} catch let createError {
-							completion(.failure(createError))
-						}
-					}
+					return record.externalID
 				}
 			}
+			throw error
 		}
 	}
 
@@ -281,18 +242,152 @@ enum CloudKitAccountZoneError: LocalizedError {
 		try await delete(externalID: folder.externalID)
 	}
 
-	// MARK: - Async Wrappers
+	// MARK: - Account Discovery & Initialization
 
-	func findOrCreateAccount() async throws -> String {
-		try await withCheckedThrowingContinuation { continuation in
-			findOrCreateAccount { result in
-				continuation.resume(with: result)
+	/// Checks the private CloudKit `Account` zone for an existing root account container
+	/// without requiring any CloudKit queryable indexes. If none exists, creates the zone
+	/// (if needed) and initializes a deterministic root `AccountContainer` record.
+	func findOrCreateAccount() async throws -> AccountDiscoveryResult {
+		do {
+			let records = try await fetchAllRecordsInZone()
+			let accountRecords = records.filter { record in
+				record.recordType == CloudKitContainer.recordType
+					&& (record[CloudKitContainer.Fields.isAccount] as? String) == "1"
+			}
+
+			if !accountRecords.isEmpty {
+				let allIDs = Set(accountRecords.map { $0.externalID })
+				let canonicalRecord = selectCanonicalAccountRecord(from: accountRecords)
+				return AccountDiscoveryResult(
+					externalID: canonicalRecord.externalID,
+					allAccountExternalIDs: allIDs,
+					didCreateNewAccount: false
+				)
+			}
+
+			let externalID = try await createRootAccountContainer()
+			return AccountDiscoveryResult(
+				externalID: externalID,
+				allAccountExternalIDs: [externalID],
+				didCreateNewAccount: true
+			)
+		} catch {
+			switch CloudKitZoneResult.resolve(error) {
+			case .zoneNotFound, .userDeletedZone:
+				try await createZoneRecord()
+				let externalID = try await createRootAccountContainer()
+				return AccountDiscoveryResult(
+					externalID: externalID,
+					allAccountExternalIDs: [externalID],
+					didCreateNewAccount: true
+				)
+			case .retry(let timeToWait):
+				await delaySeconds(timeToWait)
+				return try await findOrCreateAccount()
+			default:
+				throw CloudKitError(error)
 			}
 		}
 	}
 }
 
 private extension CloudKitAccountZone {
+
+	final class ZoneScanState: @unchecked Sendable {
+		private let lock = NSLock()
+		private var records = [CKRecord]()
+		private var zoneError: Error?
+
+		func append(_ record: CKRecord) {
+			lock.lock()
+			records.append(record)
+			lock.unlock()
+		}
+
+		func setZoneError(_ error: Error) {
+			lock.lock()
+			if zoneError == nil {
+				zoneError = error
+			}
+			lock.unlock()
+		}
+
+		func finish() -> ([CKRecord], Error?) {
+			lock.lock()
+			defer { lock.unlock() }
+			return (records, zoneError)
+		}
+	}
+
+	func fetchAllRecordsInZone() async throws -> [CKRecord] {
+		guard let database else {
+			throw CloudKitZoneError.unknown
+		}
+
+		let zoneID = self.zoneID
+		let state = ZoneScanState()
+
+		return try await withCheckedThrowingContinuation { continuation in
+			let zoneConfig = CKFetchRecordZoneChangesOperation.ZoneConfiguration()
+			zoneConfig.previousServerChangeToken = nil
+			let op = CKFetchRecordZoneChangesOperation(recordZoneIDs: [zoneID], configurationsByRecordZoneID: [zoneID: zoneConfig])
+			op.fetchAllChanges = true
+			op.qualityOfService = Self.qualityOfService
+
+			op.recordWasChangedBlock = { _, result in
+				if case .success(let record) = result {
+					state.append(record)
+				}
+			}
+
+			op.recordZoneFetchResultBlock = { _, result in
+				if case .failure(let error) = result {
+					state.setZoneError(error)
+				}
+			}
+
+			op.fetchRecordZoneChangesResultBlock = { result in
+				let (records, zoneError) = state.finish()
+				switch result {
+				case .success:
+					if let zoneError {
+						continuation.resume(throwing: zoneError)
+					} else {
+						continuation.resume(returning: records)
+					}
+				case .failure(let error):
+					continuation.resume(throwing: zoneError ?? error)
+				}
+			}
+
+			database.add(op)
+		}
+	}
+
+	func selectCanonicalAccountRecord(from records: [CKRecord]) -> CKRecord {
+		if let deterministic = records.first(where: { $0.externalID == Self.defaultAccountRecordName }) {
+			return deterministic
+		}
+		return records.sorted { lhs, rhs in
+			let lhsDate = lhs.creationDate ?? .distantFuture
+			let rhsDate = rhs.creationDate ?? .distantFuture
+			if lhsDate != rhsDate {
+				return lhsDate < rhsDate
+			}
+			return lhs.externalID < rhs.externalID
+		}.first!
+	}
+
+	func createRootAccountContainer() async throws -> String {
+		let recordID = CKRecord.ID(recordName: Self.defaultAccountRecordName, zoneID: zoneID)
+		let record = CKRecord(recordType: CloudKitContainer.recordType, recordID: recordID)
+		record[CloudKitContainer.Fields.name] = "Account"
+		record[CloudKitContainer.Fields.isAccount] = "1"
+
+		try await save(record)
+		return record.externalID
+	}
+
 	func newFeedCKRecord(feedSpecifier: OPMLFeedSpecifier, containerExternalID: String) -> CKRecord {
 		let record = CKRecord(recordType: CloudKitFeed.recordType, recordID: generateRecordID())
 		record[CloudKitFeed.Fields.url] = feedSpecifier.feedURL

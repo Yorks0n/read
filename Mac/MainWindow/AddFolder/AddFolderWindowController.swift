@@ -48,6 +48,7 @@ final class AddFolderWindowController: NSWindowController {
 
 		let sortedAccounts = AccountManager.shared.sortedActiveAccounts
 		let accounts: [Account] = sortedAccounts.filter { !$0.behaviors.contains(.disallowFolderManagement) }
+		let effectivePreferredAccountID = preferredAccountID ?? accounts.first(where: { $0.type == .cloudKit })?.accountID
 
 		for oneAccount in accounts {
 
@@ -56,7 +57,7 @@ final class AddFolderWindowController: NSWindowController {
 			oneMenuItem.representedObject = oneAccount
 			menu.addItem(oneMenuItem)
 
-			if oneAccount.accountID == preferredAccountID {
+			if oneAccount.accountID == effectivePreferredAccountID {
 				accountPopupButton.select(oneMenuItem)
 			}
 		}

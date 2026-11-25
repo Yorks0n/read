@@ -65,6 +65,7 @@ public enum TrashRetentionPeriod: Int, CaseIterable, Identifiable, Codable, Send
 	}
 
 	func start() {
+		syncFromUbiquitousStoreIfNeeded()
 		NotificationCenter.default.addObserver(
 			self,
 			selector: #selector(ubiquitousStoreDidChange(_:)),
@@ -187,10 +188,20 @@ public enum TrashRetentionPeriod: Int, CaseIterable, Identifiable, Codable, Send
 		return totalPurged
 	}
 
-	@objc private func ubiquitousStoreDidChange(_ notification: Notification) {
-		if NSUbiquitousKeyValueStore.default.object(forKey: Self.retentionDaysDefaultsKey) != nil {
+	private func syncFromUbiquitousStoreIfNeeded() {
+		if UserDefaults.standard.object(forKey: Self.retentionDaysDefaultsKey) == nil,
+		   NSUbiquitousKeyValueStore.default.object(forKey: Self.retentionDaysDefaultsKey) != nil {
 			let raw = Int(NSUbiquitousKeyValueStore.default.longLong(forKey: Self.retentionDaysDefaultsKey))
 			UserDefaults.standard.set(raw, forKey: Self.retentionDaysDefaultsKey)
+		}
+	}
+
+	@objc nonisolated private func ubiquitousStoreDidChange(_ notification: Notification) {
+		Task { @MainActor in
+			if NSUbiquitousKeyValueStore.default.object(forKey: Self.retentionDaysDefaultsKey) != nil {
+				let raw = Int(NSUbiquitousKeyValueStore.default.longLong(forKey: Self.retentionDaysDefaultsKey))
+				UserDefaults.standard.set(raw, forKey: Self.retentionDaysDefaultsKey)
+			}
 		}
 	}
 
