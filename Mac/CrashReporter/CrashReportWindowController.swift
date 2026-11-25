@@ -18,17 +18,16 @@ final class CrashReportWindowController: NSWindowController {
 		}
 	}
 
-	@IBOutlet var sendCrashLogButton: NSButton!
-	@IBOutlet var dontSendButton: NSButton!
-
-	var testing = false // If true, crashLog won’t actually be sent.
+	@IBOutlet var exportCrashLogButton: NSButton!
+	@IBOutlet var copyCrashLogButton: NSButton!
+	@IBOutlet var closeButton: NSButton!
 
 	private var crashLogText: String!
 
-	private var didSendCrashLog = false {
+	private var isExportingCrashLog = false {
 		didSet {
-			sendCrashLogButton.isEnabled = !didSendCrashLog
-			dontSendButton.isEnabled = !didSendCrashLog
+			exportCrashLogButton.isEnabled = !isExportingCrashLog
+			closeButton.isEnabled = !isExportingCrashLog
 		}
 	}
 
@@ -44,18 +43,29 @@ final class CrashReportWindowController: NSWindowController {
 
 	// MARK: - Actions
 
-	@IBAction func sendCrashReport(_ sender: Any?) {
-		guard !didSendCrashLog else {
+	@IBAction func exportCrashLog(_ sender: Any?) {
+		guard !isExportingCrashLog else {
 			return
 		}
-		didSendCrashLog = true
-		if !testing {
-			CrashReporter.sendCrashLogText(crashLogText)
+		isExportingCrashLog = true
+		CrashReporter.exportCrashLog(crashLogText, from: window) { [weak self] didExport in
+			guard let self else {
+				return
+			}
+			self.isExportingCrashLog = false
+			if didExport {
+				self.close()
+			}
 		}
-		close()
 	}
 
-	@IBAction func dontSendCrashReport(_ sender: Any?) {
+	@IBAction func copyCrashLog(_ sender: Any?) {
+		let pasteboard = NSPasteboard.general
+		pasteboard.clearContents()
+		pasteboard.setString(crashLogText, forType: .string)
+	}
+
+	@IBAction func closeWindow(_ sender: Any?) {
 		close()
 	}
 }

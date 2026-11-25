@@ -173,7 +173,7 @@ struct IMAPNewsletterSettingsView: View {
 			} header: {
 				Text(NSLocalizedString("Email Newsletters (IMAP)", comment: "IMAP account section"))
 			} footer: {
-				Text(NSLocalizedString("Pulls newsletters locally via IMAP into a unified Newsletters feed and syncs articles across your devices with iCloud. Spaces, tabs, and line breaks pasted into Email Address or App Password are automatically stripped.", comment: "IMAP footer"))
+				Text(NSLocalizedString("Pulls newsletters locally via IMAP into a unified Newsletters feed and syncs articles across your devices with iCloud. Configuration syncs via iCloud and your App Password syncs securely via iCloud Keychain when enabled. Spaces, tabs, and line breaks pasted into Email Address or App Password are automatically stripped.", comment: "IMAP footer"))
 			}
 
 			// MARK: - Filter & Sync Period
@@ -383,6 +383,17 @@ struct IMAPNewsletterSettingsView: View {
 				importEML(url)
 			}
 		}
+		.onAppear {
+			if appPassword.isEmpty {
+				let cfg = NewsletterSyncManager.shared.config
+				if let syncedPassword = NewsletterSyncManager.shared.retrieveAppPassword(for: cfg) {
+					appPassword = syncedPassword
+				}
+			}
+		}
+		.onReceive(NotificationCenter.default.publisher(for: .newsletterConfigurationDidSync)) { _ in
+			reloadNewsletterConfigFromStore()
+		}
 	}
 }
 
@@ -395,6 +406,24 @@ private extension IMAPNewsletterSettingsView {
 		}
 		types.append(.emailMessage)
 		return types
+	}
+
+	func reloadNewsletterConfigFromStore() {
+		let cfg = NewsletterSyncManager.shared.config
+		isEnabled = cfg.isEnabled
+		selectedPreset = IMAPServerPreset.matching(host: cfg.host, port: cfg.port)
+		host = cfg.host
+		portText = String(cfg.port)
+		username = cfg.username
+		recipientFilter = cfg.recipientFilter ?? ""
+		mailbox = cfg.mailbox
+		syncPeriod = cfg.syncPeriod
+		maxMessagesPerSync = Self.maxMessagesChoices.contains(cfg.maxMessagesPerSync) ? cfg.maxMessagesPerSync : 50
+		autoSyncOnRefresh = cfg.autoSyncOnRefresh
+		markAsReadOnServer = cfg.markAsReadOnServer
+		if let syncedPassword = NewsletterSyncManager.shared.retrieveAppPassword(for: cfg) {
+			appPassword = syncedPassword
+		}
 	}
 
 	func buildConfig() -> IMAPNewsletterConfig {
@@ -419,6 +448,9 @@ private extension IMAPNewsletterSettingsView {
 
 	func persistConfigSilently() {
 		let cfg = buildConfig()
+		guard cfg != NewsletterSyncManager.shared.config else {
+			return
+		}
 		let cleanedPassword = IMAPInputSanitizer.sanitizeAppPassword(appPassword)
 		try? NewsletterSyncManager.shared.saveConfiguration(cfg, appPassword: cleanedPassword.isEmpty ? nil : cleanedPassword)
 	}

@@ -1358,7 +1358,7 @@
     "Processing - Reader View" : {
       "comment" : "Processing - Reader View"
     },
-    "Pulls newsletters locally via IMAP into a unified Newsletters feed and syncs articles across your devices with iCloud. Spaces, tabs, and line breaks pasted into Email Address or App Password are automatically stripped." : {
+    "Pulls newsletters locally via IMAP into a unified Newsletters feed and syncs articles across your devices with iCloud. Configuration syncs via iCloud and your App Password syncs securely via iCloud Keychain when enabled. Spaces, tabs, and line breaks pasted into Email Address or App Password are automatically stripped." : {
       "comment" : "IMAP footer"
     },
     "Purge Expired Trash Now" : {

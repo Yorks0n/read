@@ -251,6 +251,21 @@ let appName = "Rillink"
 		if !AppDefaults.showDebugMenu {
 			debugMenuItem.menu?.removeItem(debugMenuItem)
 		}
+
+		#if !DEBUG
+		if !Platform.isRunningUnitTests {
+			let crashReporterConfig = PLCrashReporterConfig(signalHandlerType: .BSD, symbolicationStrategy: [])
+			if let reporter = PLCrashReporter(configuration: crashReporterConfig) {
+				self.crashReporter = reporter
+				CrashReporter.check(crashReporter: reporter)
+				do {
+					try reporter.enableAndReturnError()
+				} catch {
+					Self.logger.error("Failed to enable PLCrashReporter: \(error.localizedDescription)")
+				}
+			}
+		}
+		#endif
 	}
 
 	func application(_ application: NSApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([NSUserActivityRestoring]) -> Void) -> Bool {
@@ -844,14 +859,14 @@ extension AppDelegate {
 
 	@IBAction func debugTestCrashReporterWindow(_ sender: Any?) {
 		#if DEBUG
-			crashReportWindowController = CrashReportWindowController(crashLogText: "This is a test crash log.")
-			crashReportWindowController!.testing = true
+			crashReportWindowController = CrashReportWindowController(crashLogText: "This is a test crash log for Rillink.")
 			crashReportWindowController!.showWindow(self)
 		#endif
 	}
 
 	@IBAction func debugTestCrashReportSending(_ sender: Any?) {
-		CrashReporter.sendCrashLogText("This is a test. Hi, Brent.")
+		CrashReporter.saveCrashLogLocally("This is a test crash log for Rillink.")
+		CrashReporter.openCrashLogsFolder()
 	}
 
 	@IBAction func forceCrash(_ sender: Any?) {

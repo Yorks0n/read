@@ -23,6 +23,7 @@
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(ORGANIZATION_IDENTIFIER).Rillink$(BUNDLE_ID_SUFFIX)</string>
+		<string>$(AppIdentifierPrefix)$(ORGANIZATION_IDENTIFIER).Rillink</string>
 	</array>
 </dict>
 </plist>

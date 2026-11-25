@@ -11,7 +11,11 @@ import Secrets
 import ErrorLog
 import EmailImporter
 
-/// Manages Gmail/IMAP newsletter configuration, Keychain App Password storage,
+extension Notification.Name {
+	static let newsletterConfigurationDidSync = Notification.Name("NewsletterConfigurationDidSyncNotification")
+}
+
+/// Manages Gmail/IMAP newsletter configuration, iCloud Keychain App Password storage,
 /// incremental sync cursors, deleted-article suppression (without modifying server mail),
 /// and integration with NetNewsWire's account refresh cycle.
 @MainActor final class NewsletterSyncManager: NewsletterFeedRefresher {
@@ -34,6 +38,7 @@ import EmailImporter
 	func start() {
 		AccountManager.shared.newsletterRefresher = self
 		syncFromUbiquitousStoreIfNeeded()
+		migrateAppPasswordToiCloudKeychainIfNeeded()
 		NotificationCenter.default.addObserver(
 			self,
 			selector: #selector(ubiquitousStoreDidChange(_:)),
@@ -99,7 +104,7 @@ import EmailImporter
 			let cleanedPassword = IMAPInputSanitizer.sanitizeAppPassword(appPassword)
 			if !cleanedPassword.isEmpty, !sanitizedConfig.username.isEmpty, !sanitizedConfig.host.isEmpty {
 				let credentials = Credentials(type: .imapAppPassword, username: sanitizedConfig.username, secret: cleanedPassword)
-				try CredentialsManager.storeCredentials(credentials, server: sanitizedConfig.host)
+				try CredentialsManager.storeCredentials(credentials, server: sanitizedConfig.host, synchronizable: true)
 			}
 		}
 
@@ -115,7 +120,7 @@ import EmailImporter
 		guard !username.isEmpty, !host.isEmpty else {
 			return nil
 		}
-		guard let rawSecret = try? CredentialsManager.retrieveCredentials(type: .imapAppPassword, server: host, username: username)?.secret else {
+		guard let rawSecret = try? CredentialsManager.retrieveCredentials(type: .imapAppPassword, server: host, username: username, synchronizable: true)?.secret else {
 			return nil
 		}
 		let cleaned = IMAPInputSanitizer.sanitizeAppPassword(rawSecret)
@@ -127,7 +132,7 @@ import EmailImporter
 		guard !cfg.username.isEmpty, !cfg.host.isEmpty else {
 			return
 		}
-		try? CredentialsManager.removeCredentials(type: .imapAppPassword, server: cfg.host, username: cfg.username)
+		try? CredentialsManager.removeCredentials(type: .imapAppPassword, server: cfg.host, username: cfg.username, synchronizable: true)
 	}
 
 	// MARK: - Deleted Newsletter Tracking (Reader-Only, Never Modifies Server Mail)
@@ -298,6 +303,15 @@ import EmailImporter
 		"\(Self.cursorDefaultsPrefix)\(accountID).\(mailbox)"
 	}
 
+	private func migrateAppPasswordToiCloudKeychainIfNeeded() {
+		let currentConfig = self.config
+		guard !currentConfig.username.isEmpty, !currentConfig.host.isEmpty else {
+			return
+		}
+		// Calling retrieveAppPassword triggers transparent migration from legacy local Keychain to iCloud Keychain.
+		_ = retrieveAppPassword(for: currentConfig)
+	}
+
 	private func syncFromUbiquitousStoreIfNeeded() {
 		if UserDefaults.standard.data(forKey: Self.configDefaultsKey) == nil,
 		   let kvsData = NSUbiquitousKeyValueStore.default.data(forKey: Self.configDefaultsKey) {
@@ -311,11 +325,16 @@ import EmailImporter
 
 	@objc nonisolated private func ubiquitousStoreDidChange(_ notification: Notification) {
 		Task { @MainActor in
+			var didUpdateConfig = false
 			if let kvsData = NSUbiquitousKeyValueStore.default.data(forKey: Self.configDefaultsKey) {
 				UserDefaults.standard.set(kvsData, forKey: Self.configDefaultsKey)
+				didUpdateConfig = true
 			}
 			if let kvsDismissed = NSUbiquitousKeyValueStore.default.array(forKey: Self.dismissedUniqueIDsKey) as? [String] {
 				UserDefaults.standard.set(kvsDismissed, forKey: Self.dismissedUniqueIDsKey)
+			}
+			if didUpdateConfig {
+				NotificationCenter.default.post(name: .newsletterConfigurationDidSync, object: self)
 			}
 		}
 	}
