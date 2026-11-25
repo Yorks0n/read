@@ -94,4 +94,5 @@ fastlane/test_output
 /xcconfig/PersonalSettings.xcconfig
 
 .claude/
+Inbox/
 
