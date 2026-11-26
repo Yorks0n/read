@@ -1,9 +1,8 @@
 //
 //  SettingsView.swift
-//  NetNewsWire-iOS
+//  Rillink-iOS
 //
-//  Created by Brent Simmons on 11/14/26.
-//  Copyright © 2026 Ranchero Software. All rights reserved.
+//  Redesigned clean grouped iOS Settings aligned with Rillink iOS Design Spec Section 16.
 //
 
 import SwiftUI
@@ -13,8 +12,15 @@ import Account
 
 struct SettingsView: View {
 
-	/// Presents Settings, and presents what Settings hands off to after dismissing itself.
-	let presentingParentController: RootSplitViewController?
+	let presentingViewController: UIViewController?
+
+	init(presentingViewController: UIViewController? = nil) {
+		self.presentingViewController = presentingViewController
+	}
+
+	init(presentingParentController: RootSplitViewController?) {
+		self.presentingViewController = presentingParentController
+	}
 
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.openURL) private var openURL
@@ -26,83 +32,232 @@ struct SettingsView: View {
 	@State private var safariURL: URL?
 	@State private var alert: SettingsAlert?
 
+	// Direct bound preferences (Spec Section 16)
+	@State private var startPage: StartPageOption = AppDefaults.startPageOption
+	@State private var showAllArticles: Bool = AppDefaults.showAllArticlesFeed
+	@State private var unreadCountDisplay: UnreadCountDisplay = AppDefaults.unreadCountDisplay
+	@State private var useSystemBrowser: Bool = AppDefaults.useSystemBrowser
+
+	@State private var colorPalette: UserInterfaceColorPalette = AppDefaults.userInterfaceColorPalette
+	@State private var articleListStyle: ArticleListStyle = AppDefaults.articleListStyle
+	@State private var accentColor: AccentColorOption = AppDefaults.accentColorOption
+
+	@State private var readerFontFamily: ReaderFontFamily = AppDefaults.readerFontFamily
+	@State private var readerFontSize: Int = AppDefaults.readerFontSize
+	@State private var readerLineHeight: Double = AppDefaults.readerLineHeightValue
+	@State private var readerMargin: Int = AppDefaults.readerHorizontalMargin
+	@State private var markAsReadOnOpening: Bool = AppDefaults.markAsReadOnOpening
+
 	var body: some View {
 		NavigationStack(path: $path) {
 			List {
-				Section {
-					actionRow(.systemSettings) {
+				// 1. GENERAL (Spec Section 16)
+				Section(NSLocalizedString("General", comment: "Settings section: General")) {
+					Picker(NSLocalizedString("Start Page", comment: "Start Page setting"), selection: $startPage) {
+						ForEach(StartPageOption.allCases) { option in
+							Text(option.displayName).tag(option)
+						}
+					}
+					.onChange(of: startPage) { _, newValue in
+						AppDefaults.startPageOption = newValue
+					}
+
+					Toggle(NSLocalizedString("Show All Articles", comment: "Show All Articles toggle"), isOn: $showAllArticles)
+						.onChange(of: showAllArticles) { _, newValue in
+							AppDefaults.showAllArticlesFeed = newValue
+						}
+
+					Picker(NSLocalizedString("Unread Counts", comment: "Unread counts setting"), selection: $unreadCountDisplay) {
+						Text(NSLocalizedString("Show", comment: "Show unread counts")).tag(UnreadCountDisplay.count)
+						Text(NSLocalizedString("Hide", comment: "Hide unread counts")).tag(UnreadCountDisplay.hidden)
+					}
+					.onChange(of: unreadCountDisplay) { _, newValue in
+						AppDefaults.unreadCountDisplay = newValue
+					}
+
+					Toggle(NSLocalizedString("Open Links in Default Browser", comment: "System browser toggle"), isOn: $useSystemBrowser)
+						.onChange(of: useSystemBrowser) { _, newValue in
+							AppDefaults.useSystemBrowser = newValue
+						}
+
+					Button {
 						openSystemSettings()
+					} label: {
+						Label(NSLocalizedString("Notifications & System Settings", comment: "System settings"), systemImage: "gear")
+							.foregroundStyle(Color.primary)
 					}
 				}
-				Section(SettingsSection.accounts.title) {
+
+				// 2. APPEARANCE (Spec Section 16)
+				Section(NSLocalizedString("Appearance", comment: "Settings section: Appearance")) {
+					Picker(NSLocalizedString("Theme", comment: "Theme setting"), selection: $colorPalette) {
+						Text(NSLocalizedString("System", comment: "System theme")).tag(UserInterfaceColorPalette.automatic)
+						Text(NSLocalizedString("Light", comment: "Light theme")).tag(UserInterfaceColorPalette.light)
+						Text(NSLocalizedString("Dark", comment: "Dark theme")).tag(UserInterfaceColorPalette.dark)
+					}
+					.onChange(of: colorPalette) { _, newValue in
+						AppDefaults.userInterfaceColorPalette = newValue
+					}
+
+					Picker(NSLocalizedString("Article List", comment: "Article List layout"), selection: $articleListStyle) {
+						ForEach(ArticleListStyle.allCases) { style in
+							Text(style.displayName).tag(style)
+						}
+					}
+					.onChange(of: articleListStyle) { _, newValue in
+						AppDefaults.articleListStyle = newValue
+					}
+
+					Picker(NSLocalizedString("Accent Color", comment: "Accent Color setting"), selection: $accentColor) {
+						ForEach(AccentColorOption.allCases) { option in
+							Text(option.displayName).tag(option)
+						}
+					}
+					.onChange(of: accentColor) { _, newValue in
+						AppDefaults.accentColorOption = newValue
+					}
+				}
+
+				// 3. READING (Spec Section 16)
+				Section(NSLocalizedString("Reading", comment: "Settings section: Reading")) {
+					Picker(NSLocalizedString("Typeface", comment: "Typeface setting"), selection: $readerFontFamily) {
+						ForEach(ReaderFontFamily.allCases) { family in
+							Text(family.displayName).tag(family)
+						}
+					}
+					.onChange(of: readerFontFamily) { _, newValue in
+						AppDefaults.readerFontFamily = newValue
+					}
+
+					Stepper(value: $readerFontSize, in: 14...24) {
+						LabeledContent(NSLocalizedString("Text Size", comment: "Text Size"), value: "\(readerFontSize) pt")
+					}
+					.onChange(of: readerFontSize) { _, newValue in
+						AppDefaults.readerFontSize = newValue
+					}
+
+					Stepper(value: $readerLineHeight, in: 1.40...2.00, step: 0.05) {
+						LabeledContent(NSLocalizedString("Line Height", comment: "Line Height"), value: String(format: "%.2f", readerLineHeight))
+					}
+					.onChange(of: readerLineHeight) { _, newValue in
+						AppDefaults.readerLineHeightValue = newValue
+					}
+
+					Stepper(value: $readerMargin, in: 16...36, step: 2) {
+						LabeledContent(NSLocalizedString("Horizontal Margins", comment: "Reader margins"), value: "\(readerMargin) pt")
+					}
+					.onChange(of: readerMargin) { _, newValue in
+						AppDefaults.readerHorizontalMargin = newValue
+					}
+
+					Toggle(NSLocalizedString("Mark as Read on Opening", comment: "Auto mark read"), isOn: $markAsReadOnOpening)
+						.onChange(of: markAsReadOnOpening) { _, newValue in
+							AppDefaults.markAsReadOnOpening = newValue
+						}
+
+					NavigationLink(value: SettingsDestination.articles) {
+						Label(NSLocalizedString("Article Themes & JavaScript", comment: "Article themes"), systemImage: "doc.richtext")
+					}
+				}
+
+				// 4. ACCOUNTS & NEWSLETTER
+				Section(NSLocalizedString("Accounts & Newsletter", comment: "Settings section: Accounts")) {
 					ForEach(model.accounts, id: \.accountID) { account in
-						navigationRow(.account(account), destination: .account(accountID: account.accountID))
+						NavigationLink(value: SettingsDestination.account(accountID: account.accountID)) {
+							Label {
+								Text(account.nameForDisplay)
+									.foregroundStyle(Color.primary)
+							} icon: {
+								Image(uiImage: Assets.accountImage(account.type))
+									.resizable()
+									.scaledToFit()
+									.frame(width: 22, height: 22)
+							}
+						}
 					}
-					navigationRow(.addAccount, destination: .addAccount)
-					navigationRow(.newslettersIMAP, destination: .newslettersIMAP)
-					navigationRow(.storageAndCache, destination: .storageAndCache)
+
+					NavigationLink(value: SettingsDestination.addAccount) {
+						Label(NSLocalizedString("Add Account", comment: "Add Account"), systemImage: "plus")
+					}
+
+					NavigationLink(value: SettingsDestination.newslettersIMAP) {
+						LabeledContent {
+							Text(model.isNewsletterConfigured
+								 ? NSLocalizedString("Connected", comment: "IMAP connected")
+								 : NSLocalizedString("Not Configured", comment: "IMAP not configured"))
+								.foregroundStyle(.secondary)
+						} label: {
+							Label(NSLocalizedString("Newsletter (IMAP)", comment: "Newsletter IMAP"), systemImage: "envelope")
+						}
+					}
 				}
-				Section(SettingsSection.feeds.title) {
+
+				// 5. SUBSCRIPTIONS
+				Section(NSLocalizedString("Subscriptions", comment: "Settings section: Subscriptions")) {
 					importSubscriptionsRow
 					exportSubscriptionsRow
 				}
-				Section(SettingsSection.appearance.title) {
-					navigationRow(.general, destination: .general)
-					navigationRow(.sidebar, destination: .sidebar)
-					navigationRow(.timeline, destination: .timeline)
-					navigationRow(.articles, destination: .articles)
+
+				// 6. STORAGE & RETENTION
+				Section(NSLocalizedString("Storage & Retention", comment: "Settings section: Storage")) {
+					NavigationLink(value: SettingsDestination.storageAndCache) {
+						LabeledContent {
+							Text(ArchiveStorage.shared.formattedDiskUsage)
+								.foregroundStyle(.secondary)
+						} label: {
+							Label(NSLocalizedString("Storage, Archive & Trash", comment: "Storage settings"), systemImage: "internaldrive")
+						}
+					}
 				}
-				Section(SettingsSection.troubleshooting.title) {
-					navigationRow(.errorLog, destination: .errorLog)
-					navigationRow(.activityLog, destination: .activityLog)
-					navigationRow(.accountStats, destination: .accountStats)
-					navigationRow(.dinosaurs, destination: .dinosaurs)
+
+				// 7. TROUBLESHOOTING & ABOUT
+				Section(NSLocalizedString("Diagnostics", comment: "Settings section: Diagnostics")) {
+					NavigationLink(value: SettingsDestination.errorLog) {
+						Label(NSLocalizedString("Error Log", comment: "Error Log"), systemImage: "exclamationmark.triangle")
+					}
+					NavigationLink(value: SettingsDestination.activityLog) {
+						Label(NSLocalizedString("Activity Log", comment: "Activity Log"), systemImage: "clock.arrow.circlepath")
+					}
+					NavigationLink(value: SettingsDestination.accountStats) {
+						Label(NSLocalizedString("Account Stats", comment: "Account Stats"), systemImage: "chart.bar")
+					}
 					if model.showCloudKitStats {
-						navigationRow(.cloudKitStats, destination: .cloudKitStats)
+						NavigationLink(value: SettingsDestination.cloudKitStats) {
+							Label(NSLocalizedString("iCloud Storage Stats", comment: "iCloud Stats"), systemImage: "icloud")
+						}
 					}
 				}
+
 				Section {
-					actionRow(.help) {
-						openHelpURL(HelpURL.helpHome.rawValue)
+					NavigationLink(value: SettingsDestination.about) {
+						Label(NSLocalizedString("About Rillink", comment: "About Rillink"), systemImage: "info.circle")
 					}
-					actionRow(.themesGallery) {
-						openHelpURL(HelpURL.themesGallery.rawValue)
-					}
-					actionRow(.releaseNotes) {
-						openHelpURL(HelpURL.releaseNotes.rawValue)
-					}
-					actionRow(.bugTracker) {
-						openHelpURL(HelpURL.bugTracker.rawValue)
-					}
-				} header: {
-					Text(SettingsSection.help.title)
-				}
-				Section {
-					navigationRow(.about, destination: .about)
 				} footer: {
-					Text(verbatim: "Read \(Bundle.main.versionNumber) (build \(Bundle.main.buildNumber))")
+					Text(verbatim: "Rillink \(Bundle.main.versionNumber) (build \(Bundle.main.buildNumber))")
 						.font(.caption2)
-						.foregroundStyle(.gray)
+						.foregroundStyle(.secondary)
 						.textSelection(.enabled)
 				}
 			}
 			.navigationTitle(NSLocalizedString("Settings", comment: "Settings"))
 			.toolbar {
 				ToolbarItem(placement: .confirmationAction) {
-					doneButton
+					Button(NSLocalizedString("Done", comment: "Done")) {
+						dismiss()
+					}
 				}
 			}
 			.navigationDestination(for: SettingsDestination.self) { destination in
 				destinationView(destination)
 			}
 		}
+		.tint(Color(uiColor: DesignTokens.Colors.accentAction))
 		.fileImporter(isPresented: $isShowingOPMLImporter, allowedContentTypes: Self.opmlContentTypes) { result in
 			if case .success(let url) = result, let opmlAccount {
 				importOPML(url, into: opmlAccount)
 			}
 		}
-		.fileMover(isPresented: isShowingOPMLExporter, file: opmlExportURL) { _ in
-		}
+		.fileMover(isPresented: isShowingOPMLExporter, file: opmlExportURL) { _ in }
 		.sheet(isPresented: isShowingSafari) {
 			if let safariURL {
 				SafariView(url: safariURL)
@@ -112,55 +267,17 @@ struct SettingsView: View {
 			safariURL = nil
 		}
 		.alert(alert?.title ?? "", isPresented: isShowingAlert, presenting: alert) { _ in
-			Button(NSLocalizedString("OK", comment: "OK button")) {
-			}
+			Button(NSLocalizedString("OK", comment: "OK button")) {}
 		} message: { alert in
 			Text(verbatim: alert.message)
 		}
 	}
 }
 
-// MARK: - Rows
+// MARK: - Rows & Destinations
 
 private extension SettingsView {
 
-	func rowLabel(_ row: SettingsRow) -> some View {
-		Label {
-			Text(row.title)
-				.foregroundStyle(Color.primary)
-		} icon: {
-			if case .account = row {
-				// Account images are full-color logos, scaled to fit beside the symbol icons.
-				Image(uiImage: row.iconImage)
-					.resizable()
-					.scaledToFit()
-					.frame(width: Assets.Images.settingsIconSize.width, height: Assets.Images.settingsIconSize.height)
-			} else {
-				Image(uiImage: row.iconImage)
-					.renderingMode(isTintable(row.iconImage) ? .template : .original)
-					.foregroundStyle(Color(uiColor: Assets.Colors.primaryAccent))
-			}
-		}
-	}
-
-	/// Matches UIKit, which tints symbol images by default. SwiftUI tints only images it’s told are templates.
-	func isTintable(_ image: UIImage) -> Bool {
-		image.renderingMode == .alwaysTemplate || (image.renderingMode == .automatic && image.isSymbolImage)
-	}
-
-	func navigationRow(_ row: SettingsRow, destination: SettingsDestination) -> some View {
-		NavigationLink(value: destination) {
-			rowLabel(row)
-		}
-	}
-
-	func actionRow(_ row: SettingsRow, action: @escaping () -> Void) -> some View {
-		Button(action: action) {
-			rowLabel(row)
-		}
-	}
-
-	/// With more than one active account, the row is a menu of accounts to import into.
 	@ViewBuilder var importSubscriptionsRow: some View {
 		if model.activeAccounts.count > 1 {
 			Menu {
@@ -172,20 +289,23 @@ private extension SettingsView {
 					}
 				}
 			} label: {
-				rowLabel(.importSubscriptions)
+				Label(NSLocalizedString("Import Subscriptions (OPML)", comment: "Import OPML"), systemImage: "square.and.arrow.down")
+					.foregroundStyle(Color.primary)
 			}
 		} else {
-			actionRow(.importSubscriptions) {
+			Button {
 				guard let account = model.activeAccounts.first else {
 					alert = SettingsAlert(title: NSLocalizedString("Error", comment: "Error"), message: NSLocalizedString("You must have at least one active account.", comment: "Missing active account"))
 					return
 				}
 				importSubscriptions(into: account)
+			} label: {
+				Label(NSLocalizedString("Import Subscriptions (OPML)", comment: "Import OPML"), systemImage: "square.and.arrow.down")
+					.foregroundStyle(Color.primary)
 			}
 		}
 	}
 
-	/// With more than one account, the row is a menu of accounts to export.
 	@ViewBuilder var exportSubscriptionsRow: some View {
 		if model.accounts.count > 1 {
 			Menu {
@@ -197,25 +317,17 @@ private extension SettingsView {
 					}
 				}
 			} label: {
-				rowLabel(.exportSubscriptions)
+				Label(NSLocalizedString("Export Subscriptions (OPML)", comment: "Export OPML"), systemImage: "square.and.arrow.up")
+					.foregroundStyle(Color.primary)
 			}
 		} else {
-			actionRow(.exportSubscriptions) {
+			Button {
 				if let account = model.accounts.first {
 					exportOPML(account)
 				}
-			}
-		}
-	}
-
-	@ViewBuilder var doneButton: some View {
-		if #available(iOS 26, *) {
-			Button(NSLocalizedString("Done", comment: "Done"), systemImage: "checkmark") {
-				dismiss()
-			}
-		} else {
-			Button(NSLocalizedString("Done", comment: "Done")) {
-				dismiss()
+			} label: {
+				Label(NSLocalizedString("Export Subscriptions (OPML)", comment: "Export OPML"), systemImage: "square.and.arrow.up")
+					.foregroundStyle(Color.primary)
 			}
 		}
 	}
@@ -227,31 +339,25 @@ private extension SettingsView {
 				AccountInspectorView(account: account, isModal: false)
 			}
 		case .addAccount:
-			AddAccountView(presentationAnchor: presentingParentController?.view.window) {
+			AddAccountView(presentationAnchor: presentingViewController?.view.window) {
 				var transaction = Transaction()
 				transaction.disablesAnimations = true
 				withTransaction(transaction) {
-					popDestination()
+					if !path.isEmpty {
+						path.removeLast()
+					}
 				}
 			}
 		case .newslettersIMAP:
 			IMAPNewsletterSettingsView()
 		case .storageAndCache:
 			StorageAndCacheSettingsView()
-		case .general:
-			GeneralSettingsView()
-		case .sidebar:
-			SidebarSettingsView()
-		case .timeline:
-			TimelineSettingsRepresentable()
-				.ignoresSafeArea()
-				.navigationTitle(NSLocalizedString("Timeline", comment: "Timeline"))
 		case .articles:
 			ArticlesSettingsView(importTheme: { url in
-				guard let settingsController = presentingParentController?.presentedViewController else {
+				guard let controller = presentingViewController?.presentedViewController ?? presentingViewController else {
 					return
 				}
-				try ArticleThemeImporter.importTheme(controller: settingsController, url: url)
+				try ArticleThemeImporter.importTheme(controller: controller, url: url)
 			})
 		case .errorLog:
 			ErrorLogView()
@@ -259,22 +365,10 @@ private extension SettingsView {
 			ActivityLogView()
 		case .accountStats:
 			AccountStatsView()
-		case .dinosaurs:
-			DinosaursView(dismissAndPresent: { dinosaur in
-				presentingParentController?.dismiss(animated: true) {
-					presentingParentController?.coordinator.discloseFeed(dinosaur.feed, animations: [.scroll, .navigation])
-				}
-			})
 		case .cloudKitStats:
 			CloudKitStatsView()
 		case .about:
 			AboutView()
-		}
-	}
-
-	func popDestination() {
-		if !path.isEmpty {
-			path.removeLast()
 		}
 	}
 }
@@ -285,22 +379,13 @@ private extension SettingsView {
 
 	static var opmlContentTypes: [UTType] {
 		var contentTypes: [UTType] = []
-
-		// Create UTType for .opml files by extension, without requiring conformance.
-		// This ensures files ending in .opml can be selected no matter how OPML is registered.
-		// <https://github.com/Ranchero-Software/NetNewsWire/issues/4858>
 		if let opmlByExtension = UTType(filenameExtension: "opml") {
 			contentTypes.append(opmlByExtension)
 		}
-
-		// Also try the registered org.opml.opml UTI if it exists
 		if let registeredOPML = UTType("org.opml.opml") {
 			contentTypes.append(registeredOPML)
 		}
-
-		// Include XML as a fallback
 		contentTypes.append(.xml)
-
 		return contentTypes
 	}
 
@@ -340,32 +425,20 @@ private extension SettingsView {
 		}
 	}
 
-	func addNetNewsWireNewsFeed() {
-		presentingParentController?.dismiss(animated: true)
-
-		let addFeedView = AddFeedView(initialFeed: AccountManager.netNewsWireNewsURL, initialFeedName: NSLocalizedString("NetNewsWire News", comment: "NetNewsWire News"))
-		let hostingController = UIHostingController(rootView: addFeedView)
-		hostingController.modalPresentationStyle = .formSheet
-		hostingController.preferredContentSize = UIViewController.formSheetSize
-
-		presentingParentController?.present(hostingController, animated: true)
-	}
-
 	func importSubscriptions(into account: Account) {
 		opmlAccount = account
 		isShowingOPMLImporter = true
 	}
 
 	func importOPML(_ url: URL, into account: Account) {
-		// Access lasts until the import, which reads the file, finishes.
-		let isAccessingSecurityScopedResource = url.startAccessingSecurityScopedResource()
+		let isAccessing = url.startAccessingSecurityScopedResource()
 		account.importOPML(url) { result in
-			if isAccessingSecurityScopedResource {
+			if isAccessing {
 				url.stopAccessingSecurityScopedResource()
 			}
 			if case .failure = result {
 				let title = NSLocalizedString("Import Failed", comment: "Import Failed")
-				let message = NSLocalizedString("We were unable to process the selected file.  Please ensure that it is a properly formatted OPML file.", comment: "Import Failed Message")
+				let message = NSLocalizedString("We were unable to process the selected file. Please ensure that it is a properly formatted OPML file.", comment: "Import Failed Message")
 				alert = SettingsAlert(title: title, message: message)
 			}
 		}
@@ -378,7 +451,7 @@ private extension SettingsView {
 		do {
 			try account.logActivity(kind: .exportOPML, detail: filename) {
 				let opmlString = OPMLExporter.OPMLString(with: account, title: filename)
-				try opmlString.write(to: tempFile, atomically: true, encoding: String.Encoding.utf8)
+				try opmlString.write(to: tempFile, atomically: true, encoding: .utf8)
 			}
 		} catch {
 			alert = SettingsAlert(title: "OPML Export Error", message: error.localizedDescription)
@@ -386,223 +459,41 @@ private extension SettingsView {
 		}
 		opmlExportURL = tempFile
 	}
-
-	func openHelpURL(_ urlString: String) {
-		guard let url = URL(string: urlString) else {
-			return
-		}
-
-		// Open GitHub links in the GitHub app when installed.
-		if let host = url.host, host == "github.com" || host.hasSuffix(".github.com") {
-			Task {
-				let openedInApp = await UIApplication.shared.open(url, options: [.universalLinksOnly: true])
-				if !openedInApp {
-					safariURL = url
-				}
-			}
-			return
-		}
-
-		safariURL = url
-	}
 }
 
-// MARK: - SettingsModel
+// MARK: - SettingsModel & Supporting Types
 
-/// Tracks the accounts and the rows that depend on them, updating when accounts change.
 @MainActor @Observable final class SettingsModel {
 
 	private(set) var accounts = [Account]()
 	private(set) var activeAccounts = [Account]()
-	private(set) var showAddNetNewsWireNewsFeed = false
 	private(set) var showCloudKitStats = false
+	private(set) var isNewsletterConfigured = false
 
 	init() {
 		update()
-
-		NotificationCenter.default.addObserver(self, selector: #selector(handleUserDidAddAccount(_:)), name: .UserDidAddAccount, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleUserDidDeleteAccount(_:)), name: .UserDidDeleteAccount, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleDisplayNameDidChange(_:)), name: .DisplayNameDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleAccountStateDidChange(_:)), name: .AccountStateDidChange, object: nil)
+		let center = NotificationCenter.default
+		let names: [Notification.Name] = [
+			.UserDidAddAccount,
+			.UserDidDeleteAccount,
+			.DisplayNameDidChange,
+			.AccountStateDidChange,
+			.newsletterConfigurationDidSync
+		]
+		for name in names {
+			center.addObserver(self, selector: #selector(handleUpdate), name: name, object: nil)
+		}
 	}
 
-	@objc func handleUserDidAddAccount(_ notification: Notification) {
+	@objc private func handleUpdate() {
 		update()
 	}
 
-	@objc func handleUserDidDeleteAccount(_ notification: Notification) {
-		update()
-	}
-
-	@objc func handleDisplayNameDidChange(_ notification: Notification) {
-		update()
-	}
-
-	@objc func handleAccountStateDidChange(_ notification: Notification) {
-		update()
-	}
-}
-
-private extension SettingsModel {
-
-	func update() {
+	private func update() {
 		accounts = AccountManager.shared.sortedAccounts
 		activeAccounts = AccountManager.shared.sortedActiveAccounts
-		showAddNetNewsWireNewsFeed = !AccountManager.shared.activeAccounts.isEmpty && !AccountManager.shared.anyAccountHasNetNewsWireNewsSubscription()
 		showCloudKitStats = AccountManager.shared.hasiCloudAccount
-	}
-}
-
-// MARK: - Sections, Rows, and Destinations
-
-private enum SettingsSection {
-	case accounts
-	case feeds
-	case appearance
-	case troubleshooting
-	case help
-
-	var title: String {
-		switch self {
-		case .accounts:
-			NSLocalizedString("Accounts", comment: "Preferences")
-		case .feeds:
-			NSLocalizedString("Feeds", comment: "Feeds")
-		case .appearance:
-			NSLocalizedString("Appearance", comment: "Preferences")
-		case .troubleshooting:
-			NSLocalizedString("Troubleshooting", comment: "Troubleshooting")
-		case .help:
-			NSLocalizedString("Help", comment: "Help")
-		}
-	}
-}
-
-@MainActor private enum SettingsRow {
-	case systemSettings
-	case account(Account)
-	case addAccount
-	case newslettersIMAP
-	case storageAndCache
-	case importSubscriptions
-	case exportSubscriptions
-	case addNetNewsWireNewsFeed
-	case general
-	case sidebar
-	case timeline
-	case articles
-	case errorLog
-	case activityLog
-	case accountStats
-	case dinosaurs
-	case cloudKitStats
-	case help
-	case forum
-	case themesGallery
-	case releaseNotes
-	case bugTracker
-	case about
-
-	var title: String {
-		switch self {
-		case .systemSettings:
-			NSLocalizedString("Notifications, Badge, Data, and More", comment: "Notifications, Badge, Data, and More")
-		case .account(let account):
-			account.nameForDisplay
-		case .addAccount:
-			NSLocalizedString("Add Account", comment: "Add Account")
-		case .newslettersIMAP:
-			NSLocalizedString("Read Later, Mail & Trash", comment: "Read Later, Mail & Trash settings")
-		case .storageAndCache:
-			NSLocalizedString("Storage & Cache", comment: "Storage & Cache settings")
-		case .importSubscriptions:
-			NSLocalizedString("Import Subscriptions", comment: "Import Subscriptions")
-		case .exportSubscriptions:
-			NSLocalizedString("Export Subscriptions", comment: "Export Subscriptions")
-		case .addNetNewsWireNewsFeed:
-			NSLocalizedString("Add NetNewsWire News Feed", comment: "Add NetNewsWire News Feed")
-		case .general:
-			NSLocalizedString("General", comment: "Preferences")
-		case .sidebar:
-			NSLocalizedString("Sidebar", comment: "Sidebar")
-		case .timeline:
-			NSLocalizedString("Timeline", comment: "Timeline")
-		case .articles:
-			NSLocalizedString("Articles", comment: "Articles")
-		case .errorLog:
-			NSLocalizedString("Error Log", comment: "Error Log window title")
-		case .activityLog:
-			NSLocalizedString("Activity Log", comment: "Activity Log screen title")
-		case .accountStats:
-			NSLocalizedString("Account Stats", comment: "Account Stats screen title")
-		case .dinosaurs:
-			NSLocalizedString("Dinosaurs", comment: "Dinosaurs")
-		case .cloudKitStats:
-			NSLocalizedString("iCloud Storage Stats", comment: "iCloud Storage Stats window title")
-		case .help:
-			NSLocalizedString("Rillink Help", comment: "Rillink Help")
-		case .forum:
-			NSLocalizedString("Discussions", comment: "Discussions")
-		case .themesGallery:
-			NSLocalizedString("Themes Gallery", comment: "Themes Gallery")
-		case .releaseNotes:
-			NSLocalizedString("Release Notes", comment: "Release Notes")
-		case .bugTracker:
-			NSLocalizedString("Bug Tracker", comment: "Bug Tracker")
-		case .about:
-			NSLocalizedString("About Rillink", comment: "About Rillink")
-		}
-	}
-
-	var iconImage: UIImage {
-		switch self {
-		case .systemSettings:
-			Assets.Images.settingsSystemSettings
-		case .account(let account):
-			Assets.accountImage(account.type)
-		case .addAccount:
-			Assets.Images.plus
-		case .newslettersIMAP:
-			UIImage(systemName: "envelope.badge") ?? Assets.Images.plus
-		case .storageAndCache:
-			UIImage(systemName: "internaldrive") ?? Assets.Images.plus
-		case .importSubscriptions:
-			Assets.Images.settingsImportSubscriptions
-		case .exportSubscriptions:
-			Assets.Images.settingsExportSubscriptions
-		case .addNetNewsWireNewsFeed:
-			Assets.Images.settingsNetNewsWireNewsFeed
-		case .general:
-			Assets.Images.preferencesToolbarAppearance
-		case .sidebar:
-			Assets.Images.settingsSidebar
-		case .timeline:
-			Assets.Images.settingsTimeline
-		case .articles:
-			Assets.Images.settingsArticles
-		case .errorLog:
-			Assets.Images.settingsErrorLog
-		case .activityLog:
-			Assets.Images.settingsActivityLog
-		case .accountStats:
-			Assets.Images.settingsAccountStats
-		case .dinosaurs:
-			Assets.Images.settingsDinosaurs
-		case .cloudKitStats:
-			Assets.Images.settingsCloudKitStats
-		case .help:
-			Assets.Images.settingsHelp
-		case .forum:
-			Assets.Images.settingsForum
-		case .themesGallery:
-			Assets.Images.settingsThemesGallery
-		case .releaseNotes:
-			Assets.Images.settingsReleaseNotes
-		case .bugTracker:
-			Assets.Images.settingsBugTracker
-		case .about:
-			Assets.Images.info
-		}
+		isNewsletterConfigured = SmartFeedsController.shared.shouldShowNewsletterFeed
 	}
 }
 
@@ -611,14 +502,10 @@ private enum SettingsDestination: Hashable {
 	case addAccount
 	case newslettersIMAP
 	case storageAndCache
-	case general
-	case sidebar
-	case timeline
 	case articles
 	case errorLog
 	case activityLog
 	case accountStats
-	case dinosaurs
 	case cloudKitStats
 	case about
 }
@@ -626,15 +513,4 @@ private enum SettingsDestination: Hashable {
 private struct SettingsAlert {
 	let title: String
 	let message: String
-}
-
-/// The Timeline settings screen stays UIKit, since its previews are real timeline cells.
-private struct TimelineSettingsRepresentable: UIViewControllerRepresentable {
-
-	func makeUIViewController(context: Context) -> TimelineSettingsViewController {
-		TimelineSettingsViewController()
-	}
-
-	func updateUIViewController(_ timelineSettingsViewController: TimelineSettingsViewController, context: Context) {
-	}
 }

@@ -152,10 +152,67 @@ function showFeedInspectorSetup() {
 	}
 }
 
+function applyRillinkTypography(fontStack, sizePx, lineHeight, paddingPx, animated) {
+	var root = document.documentElement;
+	if (!root) {
+		return;
+	}
+	if (animated) {
+		root.classList.add('rillink-typography-live');
+		if (window._rillinkTypoTimer) {
+			clearTimeout(window._rillinkTypoTimer);
+		}
+		window._rillinkTypoTimer = setTimeout(function() {
+			root.classList.remove('rillink-typography-live');
+			window._rillinkTypoTimer = null;
+		}, 350);
+	}
+	root.style.setProperty('--rillink-font', fontStack);
+	root.style.setProperty('--rillink-size', sizePx + 'px');
+	root.style.setProperty('--rillink-lh', String(lineHeight));
+	root.style.setProperty('--rillink-padding', paddingPx + 'px');
+}
+
+function rillinkPointIsHorizontallyScrollable(x, y) {
+	var el = document.elementFromPoint(x, y);
+	while (el && el !== document.body && el !== document.documentElement) {
+		if (el.scrollWidth > el.clientWidth + 4) {
+			var style = window.getComputedStyle(el);
+			if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
+				return true;
+			}
+		}
+		if (el.tagName === 'PRE' || el.tagName === 'TABLE' || el.classList.contains('nnw-overflow')) {
+			if (el.scrollWidth > el.clientWidth + 2) {
+				return true;
+			}
+		}
+		el = el.parentElement;
+	}
+	var sel = window.getSelection();
+	if (sel && !sel.isCollapsed && sel.toString().length > 0) {
+		return true;
+	}
+	return false;
+}
+
+function setupUpNextTap() {
+	var card = document.getElementById('rillinkUpNextCard');
+	if (!card) {
+		return;
+	}
+	card.onclick = function() {
+		if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.openNextArticle) {
+			window.webkit.messageHandlers.openNextArticle.postMessage('');
+		}
+	};
+}
+
 function postRenderProcessing() {
 	ImageViewer.init();
 	showFeedInspectorSetup();
 	postMediaSourceURLs();
+	setupUpNextTap();
 }
 
 // Tell the app which URLs are embedded media, so it can tell a real link tap

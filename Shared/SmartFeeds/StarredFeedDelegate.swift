@@ -19,24 +19,13 @@ import Images
 		return SidebarItemIdentifier.smartFeed(String(describing: StarredFeedDelegate.self))
 	}
 
-	#if os(macOS)
 	let nameForDisplay = NSLocalizedString("Archive", comment: "Archive system collection")
 	let fetchType: FetchType = .starred(nil)
 	var smallIcon: IconImage? {
 		Assets.Images.archiveFeed
 	}
 	func fetchUnreadCount(account: Account) async -> Int {
-		// Archive does not show an unread badge in Rillink macOS sidebar (Section 2.1).
+		// Archive does not show an unread badge in Rillink (macOS & iOS).
 		0
 	}
-	#else
-	let nameForDisplay = NSLocalizedString("Starred", comment: "Starred")
-	let fetchType: FetchType = .starred(nil)
-	var smallIcon: IconImage? {
-		Assets.Images.starredFeed
-	}
-	func fetchUnreadCount(account: Account) async -> Int {
-		await account.fetchUnreadCountForStarredArticlesAsync()
-	}
-	#endif
 }

@@ -1,9 +1,9 @@
 //
-//  AppDelegate.swift
-//  NetNewsWire
+//  SceneDelegate.swift
+//  Rillink-iOS
 //
-//  Created by Maurice Parker on 6/28/19.
-//  Copyright © 2019 Ranchero Software. All rights reserved.
+//  Scene lifecycle wiring the chromeless Rillink iOS UI coordinator, theme palette,
+//  deep links, quick actions, and notifications.
 //
 
 import UIKit
@@ -13,43 +13,33 @@ import Account
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 	var window: UIWindow?
-	var coordinator: SceneCoordinator!
-
-	// UIWindowScene delegate
+	var coordinator: RillinkAppCoordinator!
 
 	func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-
-		window!.tintColor = Assets.Colors.primaryAccent
-
-		let rootViewController = window!.rootViewController as! RootSplitViewController
-		rootViewController.presentsWithGesture = true
-		rootViewController.showsSecondaryOnlyButton = true
-		rootViewController.preferredDisplayMode = UISplitViewController.DisplayMode(rawValue: AppDefaults.splitViewPreferredDisplayMode) ?? .oneBesideSecondary
-
-		// On first run, show all three columns so the sidebar is visible.
-		if AppDefaults.isFirstRun {
-			rootViewController.preferredDisplayMode = .twoBesideSecondary
+		guard let windowScene = scene as? UIWindowScene else {
+			return
 		}
 
-		coordinator = SceneCoordinator(rootSplitViewController: rootViewController)
-		rootViewController.coordinator = coordinator
-		rootViewController.delegate = coordinator
+		let mainWindow = window ?? UIWindow(windowScene: windowScene)
+		self.window = mainWindow
+		mainWindow.tintColor = DesignTokens.Colors.accentAction
+		mainWindow.backgroundColor = DesignTokens.Colors.surfaceCanvas
 
-		// An external action (notification tap, URL, shortcut, or user activity)
-		// dictates navigation. Also doing selection restoration — previously selected feed
-		// and article — at the same time would start two competing navigations.
-		// <https://github.com/Ranchero-Software/NetNewsWire/issues/4638>
-		// Restore the window state, but skip restoring the selection.
+		coordinator = RillinkAppCoordinator()
+		mainWindow.rootViewController = coordinator.rootViewController
+		mainWindow.makeKeyAndVisible()
+
 		let hasPendingExternalAction = connectionOptions.notificationResponse != nil ||
 			connectionOptions.urlContexts.first?.url != nil ||
 			connectionOptions.shortcutItem != nil ||
 			!connectionOptions.userActivities.isEmpty
 
-		coordinator.restoreWindowState(activity: session.stateRestorationActivity, restoreSelection: !hasPendingExternalAction)
+		coordinator.restoreInitialRouteIfNeeded(skipRestore: hasPendingExternalAction)
 
 		updateUserInterfaceStyle()
 
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUserInterfaceColorPaletteDidUpdate(_:)), name: .userInterfaceColorPaletteDidUpdate, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleAccentColorDidChange(_:)), name: .accentColorDidChange, object: nil)
 
 		if connectionOptions.urlContexts.first?.url != nil {
 			self.scene(scene, openURLContexts: connectionOptions.urlContexts)
@@ -66,8 +56,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 			return
 		}
 
-		// Handle activities from external sources (Handoff, Spotlight, Siri Shortcuts).
-		// Skip handling session.stateRestorationActivity since UserDefaults now handles state restoration.
 		if let userActivity = connectionOptions.userActivities.first {
 			coordinator.handle(userActivity)
 		}
@@ -92,14 +80,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	func sceneWillEnterForeground(_ scene: UIScene) {
 		appDelegate.resumeIfNecessary()
 		appDelegate.prepareAccountsForForeground()
-		coordinator.resetFocus()
 	}
 
-	func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {
-		return coordinator.stateRestorationActivity
-	}
-
-	// API
+	// MARK: - API
 
 	func handle(_ response: UNNotificationResponse) {
 		appDelegate.resumeIfNecessary()
@@ -114,35 +97,32 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		coordinator.cleanUp(conditional: conditional)
 	}
 
-	// Handle Opening of URLs
+	// MARK: - URL Handling
 
 	func scene(_ scene: UIScene, openURLContexts urlContexts: Set<UIOpenURLContext>) {
-		guard let context = urlContexts.first else { return }
+		guard let context = urlContexts.first else {
+			return
+		}
 
 		DispatchQueue.main.async {
-
-			// Theme URLs leave Settings open so the install prompt can appear over it.
 			let filename = context.url.standardizedFileURL.path
 			if filename.hasSuffix(ArticleTheme.nnwThemeSuffix) {
 				self.coordinator.importTheme(filename: filename)
 				return
 			}
 
-			// Handle theme URLs: netnewswire://theme/add?url={url}
-			if let urlComponents = URLComponents(url: context.url, resolvingAgainstBaseURL: false), urlComponents.scheme?.lowercased() == "netnewswire", urlComponents.host == "theme" {
-				if let providedThemeURL = urlComponents.queryItems?.first(where: { $0.name == "url" })?.value, let themeURL = URL(string: providedThemeURL) {
+			if let urlComponents = URLComponents(url: context.url, resolvingAgainstBaseURL: false),
+			   urlComponents.scheme?.lowercased() == "netnewswire",
+			   urlComponents.host == "theme" {
+				if let providedThemeURL = urlComponents.queryItems?.first(where: { $0.name == "url" })?.value,
+				   let themeURL = URL(string: providedThemeURL) {
 					ArticleThemeDownloader.shared.downloadTheme(from: themeURL)
 				}
 				return
 			}
 
-			DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-				self.coordinator.dismissIfLaunchingFromExternalAction()
-			}
-
 			let urlString = context.url.absoluteString
 
-			// Handle the feed: and feeds: schemes
 			if urlString.starts(with: "feed:") || urlString.starts(with: "feeds:") {
 				let normalizedURLString = urlString.normalizedURL
 				if normalizedURLString.mayBeURL {
@@ -151,60 +131,30 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 				return
 			}
 
-			// Show Unread View or Article
 			if urlString.contains(WidgetDeepLink.unread.url.absoluteString) {
-				guard let comps = URLComponents(string: urlString ) else { return  }
-				let id = comps.queryItems?.first(where: { $0.name == "id" })?.value
-				if id != nil {
-					if AccountManager.shared.isSuspended {
-						AccountManager.shared.resumeAll()
-					}
-					self.coordinator.selectAllUnreadFeed {
-						DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-							self.coordinator.selectArticleInCurrentFeed(id!)
-						}
-					}
-				} else {
-					self.coordinator.selectAllUnreadFeed()
+				let id = URLComponents(string: urlString)?.queryItems?.first(where: { $0.name == "id" })?.value
+				if AccountManager.shared.isSuspended {
+					AccountManager.shared.resumeAll()
 				}
+				self.coordinator.openSystemCollection(.unread, articleID: id)
 				return
 			}
 
-			// Show Today View or Article
 			if urlString.contains(WidgetDeepLink.today.url.absoluteString) {
-				guard let comps = URLComponents(string: urlString ) else { return  }
-				let id = comps.queryItems?.first(where: { $0.name == "id" })?.value
-				if id != nil {
-					if AccountManager.shared.isSuspended {
-						AccountManager.shared.resumeAll()
-					}
-					self.coordinator.selectTodayFeed {
-						DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-							self.coordinator.selectArticleInCurrentFeed(id!)
-						}
-					}
-				} else {
-					self.coordinator.selectTodayFeed()
+				let id = URLComponents(string: urlString)?.queryItems?.first(where: { $0.name == "id" })?.value
+				if AccountManager.shared.isSuspended {
+					AccountManager.shared.resumeAll()
 				}
+				self.coordinator.openSystemCollection(.unread, articleID: id)
 				return
 			}
 
-			// Show Starred View or Article
 			if urlString.contains(WidgetDeepLink.starred.url.absoluteString) {
-				guard let comps = URLComponents(string: urlString ) else { return  }
-				let id = comps.queryItems?.first(where: { $0.name == "id" })?.value
-				if id != nil {
-					if AccountManager.shared.isSuspended {
-						AccountManager.shared.resumeAll()
-					}
-					self .coordinator.selectStarredFeed {
-						DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-							self.coordinator.selectArticleInCurrentFeed(id!)
-						}
-					}
-				} else {
-					self.coordinator.selectStarredFeed()
+				let id = URLComponents(string: urlString)?.queryItems?.first(where: { $0.name == "id" })?.value
+				if AccountManager.shared.isSuspended {
+					AccountManager.shared.resumeAll()
 				}
+				self.coordinator.openSystemCollection(.archive, articleID: id)
 				return
 			}
 		}
@@ -216,9 +166,9 @@ private extension SceneDelegate {
 	func handleShortcutItem(_ shortcutItem: UIApplicationShortcutItem) {
 		switch shortcutItem.type {
 		case "com.ranchero.NetNewsWire.FirstUnread":
-			coordinator.selectFirstUnreadInAllUnread()
+			coordinator.openFirstUnread()
 		case "com.ranchero.NetNewsWire.ShowSearch":
-			coordinator.showSearch()
+			coordinator.showGlobalSearch()
 		case "com.ranchero.NetNewsWire.ShowAdd":
 			coordinator.showAddFeed()
 		default:
@@ -227,20 +177,25 @@ private extension SceneDelegate {
 	}
 
 	@objc func handleUserInterfaceColorPaletteDidUpdate(_ notification: Notification) {
-		assert(Thread.isMainThread)
-		Task {
+		Task { @MainActor in
 			updateUserInterfaceStyle()
+		}
+	}
+
+	@objc func handleAccentColorDidChange(_ notification: Notification) {
+		Task { @MainActor in
+			window?.tintColor = DesignTokens.Colors.accentAction
 		}
 	}
 
 	@MainActor func updateUserInterfaceStyle() {
 		switch AppDefaults.userInterfaceColorPalette {
 		case .automatic:
-			self.window?.overrideUserInterfaceStyle = .unspecified
+			window?.overrideUserInterfaceStyle = .unspecified
 		case .light:
-			self.window?.overrideUserInterfaceStyle = .light
+			window?.overrideUserInterfaceStyle = .light
 		case .dark:
-			self.window?.overrideUserInterfaceStyle = .dark
+			window?.overrideUserInterfaceStyle = .dark
 		}
 	}
 }

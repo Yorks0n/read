@@ -104,6 +104,7 @@ import Images
 		NewsletterSyncManager.shared.start()
 		TrashRetentionManager.shared.start()
 		StorageRetentionManager.shared.start()
+		_ = ArchiveStorage.shared
 
 #if !SKIP_APP_GROUP_ACCESS
 		ExtensionContainersFile.shared.start()

@@ -37,6 +37,20 @@ extension AppDefaults.Key {
 	static let sidebarWidth = "sidebarWidth"
 	static let didMigrateAppGroupDefaults = "didMigrateAppGroupDefaults"
 
+	// Rillink iOS V1.0 preferences
+	static let articleListStyle = "rillink.ios.articleListStyle"
+	static let startPageOption = "rillink.ios.startPageOption"
+	static let accentColorOption = "rillink.ios.accentColorOption"
+	static let timelineOrderingMode = "rillink.ios.timelineOrderingMode"
+	static let timelineGroupingMode = "rillink.ios.timelineGroupingMode"
+	static let readerHorizontalMargin = "rillink.ios.readerHorizontalMargin"
+	static let readerLineHeightValue = "rillink.ios.readerLineHeightValue"
+	static let markAsReadOnOpening = "rillink.ios.markAsReadOnOpening"
+	static let customFolderOrder = "rillink.ios.customFolderOrder"
+	static let hasShownGestureOnboarding = "rillink.ios.hasShownGestureOnboarding"
+	static let articleReadingProgressMap = "rillink.ios.articleReadingProgressMap"
+	static let lastOpenedCollectionKey = "rillink.ios.lastOpenedCollectionKey"
+
 	// Keys that used to be stored in the app-group suite.
 	static let appGroupKeys = [userInterfaceColorPalette, firstRunDate, timelineGroupByFeed, refreshClearsReadArticles, timelineNumberOfLines, timelineIconDimension, timelineSortDirection, articleFullscreenAvailable, articleFullscreenEnabled, confirmMarkAllAsRead, articleContentJavascriptEnabled, splitViewPreferredDisplayMode, lastRefresh]
 }
@@ -297,6 +311,163 @@ extension AppDefaults {
 		set {
 			UserDefaults.standard.set(newValue, forKey: Key.didMigrateLegacyStateRestorationInfo)
 		}
+	}
+
+	// MARK: - Rillink iOS V1.0 Preferences
+
+	static var articleListStyle: ArticleListStyle {
+		get {
+			ArticleListStyle(rawValue: UserDefaults.standard.integer(forKey: Key.articleListStyle)) ?? .standard
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.articleListStyle)
+			NotificationCenter.default.post(name: .articleListStyleDidChange, object: nil)
+		}
+	}
+
+	static var startPageOption: StartPageOption {
+		get {
+			StartPageOption(rawValue: UserDefaults.standard.integer(forKey: Key.startPageOption)) ?? .lastOpened
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.startPageOption)
+		}
+	}
+
+	static var accentColorOption: AccentColorOption {
+		get {
+			AccentColorOption(rawValue: UserDefaults.standard.integer(forKey: Key.accentColorOption)) ?? .blue
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.accentColorOption)
+			NotificationCenter.default.post(name: .accentColorDidChange, object: nil)
+		}
+	}
+
+	static var timelineOrderingMode: TimelineOrderingMode {
+		get {
+			TimelineOrderingMode(rawValue: UserDefaults.standard.integer(forKey: Key.timelineOrderingMode)) ?? .newestFirst
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.timelineOrderingMode)
+			switch newValue {
+			case .newestFirst, .recentlyArchived:
+				timelineSortDirection = .orderedDescending
+			case .oldestFirst:
+				timelineSortDirection = .orderedAscending
+			}
+			NotificationCenter.default.post(name: .timelineGroupingDidChange, object: nil)
+		}
+	}
+
+	static var timelineGroupingMode: TimelineGroupingMode {
+		get {
+			TimelineGroupingMode(rawValue: UserDefaults.standard.integer(forKey: Key.timelineGroupingMode)) ?? .byDate
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.timelineGroupingMode)
+			timelineGroupByFeed = (newValue == .bySource)
+			NotificationCenter.default.post(name: .timelineGroupingDidChange, object: nil)
+		}
+	}
+
+	static var readerHorizontalMargin: Int {
+		get {
+			let value = UserDefaults.standard.integer(forKey: Key.readerHorizontalMargin)
+			return (16...36).contains(value) ? value : 22
+		}
+		set {
+			let clamped = min(max(newValue, 16), 36)
+			UserDefaults.standard.set(clamped, forKey: Key.readerHorizontalMargin)
+			NotificationCenter.default.post(name: .readerTypographyDidChange, object: nil)
+		}
+	}
+
+	static var readerLineHeightValue: Double {
+		get {
+			let value = UserDefaults.standard.double(forKey: Key.readerLineHeightValue)
+			return (1.35...2.10).contains(value) ? value : 1.65
+		}
+		set {
+			let clamped = min(max(newValue, 1.35), 2.10)
+			UserDefaults.standard.set(clamped, forKey: Key.readerLineHeightValue)
+			NotificationCenter.default.post(name: .readerTypographyDidChange, object: nil)
+		}
+	}
+
+	static var markAsReadOnOpening: Bool {
+		get {
+			if UserDefaults.standard.object(forKey: Key.markAsReadOnOpening) == nil {
+				return true
+			}
+			return UserDefaults.standard.bool(forKey: Key.markAsReadOnOpening)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.markAsReadOnOpening)
+		}
+	}
+
+	static var customFolderOrder: [String] {
+		get {
+			UserDefaults.standard.stringArray(forKey: Key.customFolderOrder) ?? []
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.customFolderOrder)
+			NotificationCenter.default.post(name: .folderOrderDidChange, object: nil)
+		}
+	}
+
+	static var hasShownGestureOnboarding: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.hasShownGestureOnboarding)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.hasShownGestureOnboarding)
+		}
+	}
+
+	static var lastOpenedCollectionKey: String? {
+		get {
+			UserDefaults.standard.string(forKey: Key.lastOpenedCollectionKey)
+		}
+		set {
+			if let newValue {
+				UserDefaults.standard.set(newValue, forKey: Key.lastOpenedCollectionKey)
+			} else {
+				UserDefaults.standard.removeObject(forKey: Key.lastOpenedCollectionKey)
+			}
+		}
+	}
+
+	static func savedReadingScrollY(for articleKey: String) -> Int {
+		guard let map = UserDefaults.standard.dictionary(forKey: Key.articleReadingProgressMap) as? [String: Int] else {
+			return 0
+		}
+		return map[articleKey] ?? 0
+	}
+
+	static func saveReadingScrollY(_ y: Int, for articleKey: String) {
+		var map = (UserDefaults.standard.dictionary(forKey: Key.articleReadingProgressMap) as? [String: Int]) ?? [:]
+		if y <= 10 {
+			map.removeValue(forKey: articleKey)
+		} else {
+			map[articleKey] = y
+			if map.count > 250 {
+				let keysToRemove = Array(map.keys.prefix(map.count - 200))
+				for key in keysToRemove {
+					map.removeValue(forKey: key)
+				}
+			}
+		}
+		UserDefaults.standard.set(map, forKey: Key.articleReadingProgressMap)
+	}
+
+	static func resetReaderDisplayDefaults() {
+		readerFontFamily = .sans
+		readerFontSize = 17
+		readerLineHeightValue = 1.65
+		readerHorizontalMargin = 22
+		userInterfaceColorPalette = .automatic
 	}
 
 	@MainActor static func registerDefaults() {

@@ -31,11 +31,7 @@ import Images
 		return SidebarItemIdentifier.smartFeed(String(describing: UnreadFeed.self))
 	}
 
-	#if os(macOS)
 	let nameForDisplay = NSLocalizedString("Unread", comment: "Unread system collection")
-	#else
-	let nameForDisplay = NSLocalizedString("All Unread", comment: "All Unread pseudo-feed title")
-	#endif
 	let fetchType = FetchType.unread(nil)
 
 	var unreadCount = 0 {

@@ -68,12 +68,10 @@ private extension SidebarTreeControllerDelegate {
 		var children = [AnyObject]()
 
 		for feed in container.topLevelFeeds {
-			#if os(macOS)
-			// Synthetic feeds (Inbox / Newsletter / Trash) live in the top System Collections section on macOS.
+			// Synthetic feeds (Inbox / Newsletter / Trash) live in the top System Collections section.
 			if feed.isSynthetic {
 				continue
 			}
-			#endif
 			if let sidebarItemID = feed.sidebarItemID, !(!filterExceptions.contains(sidebarItemID) && isReadFiltered && feed.unreadCount == 0) {
 				children.append(feed)
 			}

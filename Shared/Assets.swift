@@ -149,9 +149,14 @@ struct Assets {
 		private static let settingsEmojiFontSize = 21.0
 
 		static let searchFeed = IconImage(RSImage(symbol: "magnifyingglass")!, isSymbol: true)
-		static let mainFolder = IconImage(folder, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.primaryAccent)
-		static let todayFeed = IconImage(RSImage(symbol: "sun.max.fill")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: UIColor.systemOrange)
-		static let unreadFeed = IconImage(RSImage(symbol: "largecircle.fill.circle")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.secondaryAccent)
+		static let mainFolder = IconImage(folder, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.semanticMetadata)
+		static let todayFeed = IconImage(RSImage(symbol: "sun.max.fill")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.semanticUnread)
+		static let inboxFeed = IconImage(RSImage(symbol: "tray")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.semanticInbox)
+		static let newsletterFeed = IconImage(RSImage(symbol: "envelope")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.semanticNewsletter)
+		static let unreadFeed = IconImage(RSImage(symbol: "smallcircle.filled.circle")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.semanticUnread)
+		static let allArticlesFeed = IconImage(RSImage(symbol: "text.alignleft")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.semanticAll)
+		static let archiveFeed = IconImage(RSImage(symbol: "archivebox")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.semanticArchive)
+		static let trashFeed = IconImage(RSImage(symbol: "trash")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.semanticTrash)
 		static var timelineStar: RSImage {
 			let image = RSImage(symbol: "star.fill")!
 			return image.withTintColor(Assets.Colors.star, renderingMode: .alwaysOriginal)
@@ -213,6 +218,13 @@ struct Assets {
 		static let sectionHeader = RSColor(named: "sectionHeaderColor")!
 		/// A faint gray, shown until a timeline thumbnail arrives.
 		static let thumbnailPlaceholder = UIColor.quaternarySystemFill
+		static let semanticInbox = UIColor(red: 0x51 / 255.0, green: 0x99 / 255.0, blue: 0xDB / 255.0, alpha: 1.0)
+		static let semanticNewsletter = UIColor(red: 0xA4 / 255.0, green: 0x97 / 255.0, blue: 0xCC / 255.0, alpha: 1.0)
+		static let semanticUnread = UIColor(red: 0xE1 / 255.0, green: 0xA5 / 255.0, blue: 0x3E / 255.0, alpha: 1.0)
+		static let semanticAll = UIColor(red: 0x8B / 255.0, green: 0xAA / 255.0, blue: 0xBB / 255.0, alpha: 1.0)
+		static let semanticArchive = UIColor(red: 0x8A / 255.0, green: 0xB3 / 255.0, blue: 0x9E / 255.0, alpha: 1.0)
+		static let semanticTrash = UIColor(red: 0xA4 / 255.0, green: 0xAC / 255.0, blue: 0xB6 / 255.0, alpha: 1.0)
+		static let semanticMetadata = UIColor(red: 0x87 / 255.0, green: 0x91 / 255.0, blue: 0x9F / 255.0, alpha: 1.0)
 #endif
 	}
 }

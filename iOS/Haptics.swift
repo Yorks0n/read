@@ -19,15 +19,18 @@ import UIKit
 		selectionGenerator.selectionChanged()
 	}
 
-	/// Crisp tactile tap for intentional editorial actions (star, Reader View).
+	/// Crisp tactile tap for intentional editorial actions (star, Reader View, swipe/long-press menu trigger).
 	static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
 		switch style {
 		case .light:
+			lightImpactGenerator.prepare()
 			lightImpactGenerator.impactOccurred()
 		case .soft:
+			softImpactGenerator.prepare()
 			softImpactGenerator.impactOccurred()
 		default:
 			let generator = UIImpactFeedbackGenerator(style: style)
+			generator.prepare()
 			generator.impactOccurred()
 		}
 	}

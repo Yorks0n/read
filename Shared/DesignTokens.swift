@@ -143,6 +143,269 @@ enum TimelineSourceFilter: Int, CaseIterable, Identifiable, Sendable {
 	}
 }
 
+/// iOS article list density layout (Section 5.2: Standard default, Compact optional).
+enum ArticleListStyle: Int, CaseIterable, Identifiable, Sendable {
+	case standard = 0
+	case compact = 1
+
+	var id: Int { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .standard:
+			NSLocalizedString("Standard", comment: "Standard article list layout")
+		case .compact:
+			NSLocalizedString("Compact", comment: "Compact article list layout")
+		}
+	}
+}
+
+/// iOS start page preference (Section 16).
+enum StartPageOption: Int, CaseIterable, Identifiable, Sendable {
+	case lastOpened = 0
+	case home = 1
+	case unread = 2
+	case inbox = 3
+
+	var id: Int { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .lastOpened:
+			NSLocalizedString("Last Opened", comment: "Start page: last opened")
+		case .home:
+			NSLocalizedString("Home", comment: "Start page: Home")
+		case .unread:
+			NSLocalizedString("Unread", comment: "Start page: Unread")
+		case .inbox:
+			NSLocalizedString("Inbox", comment: "Start page: Inbox")
+		}
+	}
+}
+
+/// Timeline ordering modes (Section 11.2).
+enum TimelineOrderingMode: Int, CaseIterable, Identifiable, Sendable {
+	case newestFirst = 0
+	case oldestFirst = 1
+	case recentlyArchived = 2
+
+	var id: Int { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .newestFirst:
+			NSLocalizedString("Newest First", comment: "Sort newest first")
+		case .oldestFirst:
+			NSLocalizedString("Oldest First", comment: "Sort oldest first")
+		case .recentlyArchived:
+			NSLocalizedString("Recently Archived", comment: "Sort recently archived")
+		}
+	}
+}
+
+/// Timeline grouping modes (Section 11.2).
+enum TimelineGroupingMode: Int, CaseIterable, Identifiable, Sendable {
+	case byDate = 0
+	case bySource = 1
+	case none = 2
+
+	var id: Int { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .byDate:
+			NSLocalizedString("By Date", comment: "Group by date")
+		case .bySource:
+			NSLocalizedString("By Source", comment: "Group by source")
+		case .none:
+			NSLocalizedString("No Grouping", comment: "No grouping")
+		}
+	}
+}
+
+/// iOS customizable accent color options (Section 16).
+enum AccentColorOption: Int, CaseIterable, Identifiable, Sendable {
+	case blue = 0
+	case indigo = 1
+	case sage = 2
+	case amber = 3
+	case graphite = 4
+
+	var id: Int { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .blue:
+			NSLocalizedString("Blue", comment: "Blue accent color")
+		case .indigo:
+			NSLocalizedString("Indigo", comment: "Indigo accent color")
+		case .sage:
+			NSLocalizedString("Sage", comment: "Sage accent color")
+		case .amber:
+			NSLocalizedString("Amber", comment: "Amber accent color")
+		case .graphite:
+			NSLocalizedString("Graphite", comment: "Graphite accent color")
+		}
+	}
+
+	var lightHex: UInt32 {
+		switch self {
+		case .blue: 0x3984E9
+		case .indigo: 0x5B6EE1
+		case .sage: 0x5C9476
+		case .amber: 0xCC8B2C
+		case .graphite: 0x5A6370
+		}
+	}
+
+	var darkHex: UInt32 {
+		switch self {
+		case .blue: 0x6098E9
+		case .indigo: 0x8090F0
+		case .sage: 0x7EB898
+		case .amber: 0xE1A53E
+		case .graphite: 0x929AA6
+		}
+	}
+}
+
+#if os(iOS)
+
+extension Notification.Name {
+	static let accentColorDidChange = Notification.Name("RillinkAccentColorDidChangeNotification")
+	static let articleListStyleDidChange = Notification.Name("RillinkArticleListStyleDidChangeNotification")
+	static let timelineGroupingDidChange = Notification.Name("RillinkTimelineGroupingDidChangeNotification")
+	static let folderOrderDidChange = Notification.Name("RillinkFolderOrderDidChangeNotification")
+}
+
+@MainActor enum DesignTokens {
+
+	// MARK: - Colors (iOS Spec Section 17.1 & 17.2 + macOS Alignment)
+
+	@MainActor enum Colors {
+
+		private static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
+			UIColor { traits in
+				traits.userInterfaceStyle == .dark ? dark : light
+			}
+		}
+
+		static func hex(_ value: UInt32, alpha: CGFloat = 1.0) -> UIColor {
+			let r = CGFloat((value >> 16) & 0xFF) / 255.0
+			let g = CGFloat((value >> 8) & 0xFF) / 255.0
+			let b = CGFloat(value & 0xFF) / 255.0
+			return UIColor(red: r, green: g, blue: b, alpha: alpha)
+		}
+
+		// Base Surfaces (Section 17.1)
+		static let surfaceCanvas = dynamic(light: hex(0xFFFFFF), dark: hex(0x24262B))
+		static let surfaceSecondary = dynamic(light: hex(0xF5F5F7), dark: hex(0x2C3037))
+		static let surfaceOverlay = dynamic(light: hex(0xE8EAED, alpha: 0.88), dark: hex(0x30343B, alpha: 0.88))
+		static let surfaceMenuRow = dynamic(light: hex(0xFAFAFB), dark: hex(0x383C44))
+		static let surfaceHighlight = dynamic(light: hex(0x292E35, alpha: 0.055), dark: hex(0xE9EBEF, alpha: 0.07))
+		static let surfaceSelection = dynamic(light: hex(0xE9EDF3), dark: hex(0x414751))
+		static let borderHairline = dynamic(light: hex(0xE7E9ED), dark: UIColor.white.withAlphaComponent(0.08))
+
+		// Typography (Section 17.1 — Read vs Unread color-only distinction)
+		static let textPrimary = dynamic(light: hex(0x292E35), dark: hex(0xE9EBEF))
+		static let textSecondary = dynamic(light: hex(0x68707C), dark: hex(0xB5BBC4))
+		static let textRead = dynamic(light: hex(0x858D99), dark: hex(0x858A94))
+		static let textMetadata = dynamic(light: hex(0x87919F), dark: hex(0x929AA6))
+
+		// Action Accent (respects Settings -> Appearance -> Accent Color)
+		static var accentAction: UIColor {
+			let option = AppDefaults.accentColorOption
+			return dynamic(light: hex(option.lightHex), dark: hex(option.darkHex))
+		}
+
+		static var accentActionSoft: UIColor {
+			let option = AppDefaults.accentColorOption
+			return dynamic(light: hex(option.lightHex, alpha: 0.12), dark: hex(option.darkHex, alpha: 0.18))
+		}
+
+		static let destructive = dynamic(light: hex(0xD25555), dark: hex(0xE27676))
+
+		// 5% System Collection Semantic Colors (Section 17.2)
+		static let semanticInbox = hex(0x5199DB)
+		static let semanticNewsletter = hex(0xA497CC)
+		static let semanticUnread = hex(0xE1A53E)
+		static let semanticAll = hex(0x8BAABB)
+		static let semanticArchive = hex(0x8AB39E)
+		static let semanticTrash = hex(0xA4ACB6)
+	}
+
+	// MARK: - Typography (Section 17.3 & 17.4 — Dynamic Type Aware)
+
+	@MainActor enum Typography {
+
+		private static func scaledFont(size: CGFloat, weight: UIFont.Weight, textStyle: UIFont.TextStyle) -> UIFont {
+			let base = UIFont.systemFont(ofSize: size, weight: weight)
+			return UIFontMetrics(forTextStyle: textStyle).scaledFont(for: base)
+		}
+
+		private static func scaledMonospacedDigits(size: CGFloat, weight: UIFont.Weight, textStyle: UIFont.TextStyle) -> UIFont {
+			let base = UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+			return UIFontMetrics(forTextStyle: textStyle).scaledFont(for: base)
+		}
+
+		static var homeItem: UIFont { scaledFont(size: 17, weight: .regular, textStyle: .body) }
+		static var homeSectionHeader: UIFont { scaledFont(size: 12, weight: .semibold, textStyle: .caption1) }
+		static var homeCount: UIFont { scaledMonospacedDigits(size: 13.5, weight: .regular, textStyle: .footnote) }
+
+		static var timelinePageTitle: UIFont { scaledFont(size: 34, weight: .bold, textStyle: .largeTitle) }
+		static var timelineSubtitle: UIFont { scaledFont(size: 13.5, weight: .regular, textStyle: .footnote) }
+		static var timelineSectionHeader: UIFont { scaledFont(size: 12, weight: .semibold, textStyle: .caption1) }
+		static var timelineTitleStandard: UIFont { scaledFont(size: 17, weight: .medium, textStyle: .body) }
+		static var timelineTitleCompact: UIFont { scaledFont(size: 16.5, weight: .medium, textStyle: .body) }
+		static var timelineMeta: UIFont { scaledFont(size: 12.5, weight: .regular, textStyle: .caption1) }
+		static var timelineSummary: UIFont { scaledFont(size: 13.5, weight: .regular, textStyle: .subheadline) }
+
+		static var menuItem: UIFont { scaledFont(size: 17.5, weight: .regular, textStyle: .body) }
+		static var menuItemEmphasized: UIFont { scaledFont(size: 17.5, weight: .medium, textStyle: .body) }
+		static var menuHeaderTitle: UIFont { scaledFont(size: 19, weight: .semibold, textStyle: .headline) }
+		static var menuHeaderSubtitle: UIFont { scaledFont(size: 13, weight: .regular, textStyle: .footnote) }
+		static var menuSectionHeader: UIFont { scaledFont(size: 12, weight: .semibold, textStyle: .caption1) }
+	}
+
+	// MARK: - Spacing, Radii & Gesture Metrics (Sections 8.3, 17.3, 17.4)
+
+	nonisolated enum Layout {
+		static let homeHorizontalInset: CGFloat = 24
+		static let homeRowHeight: CGFloat = 45
+		static let homeSectionGap: CGFloat = 30
+		static let homeIconSize: CGFloat = 20
+		static let homeIconToTextSpacing: CGFloat = 14
+		static let sectionHeaderTracking: CGFloat = 0.9
+
+		static let timelineHorizontalInset: CGFloat = 22
+		static let timelineStandardSpacing: CGFloat = 22
+		static let timelineCompactSpacing: CGFloat = 14
+		static let thumbnailSize: CGFloat = 60
+		static let thumbnailCornerRadius: CGFloat = 6
+
+		static let readableMaxWidth: CGFloat = 720
+		static let minTouchTarget: CGFloat = 44
+
+		// Gesture indicator parameters (Section 8.3)
+		static let indicatorDotDiameter: CGFloat = 3.0
+		static let indicatorLineWidth: CGFloat = 2.8
+		static let indicatorLineHeight: CGFloat = 46.0
+		static let indicatorLineSpacing: CGFloat = 11.0
+		static let indicatorZoneWidth: CGFloat = 68.0
+		static let maxPageDisplacement: CGFloat = 68.0
+		static let gestureTriggerDistance: CGFloat = 96.0
+
+		// Contextual Action Overlay parameters (Section 17.4)
+		static let menuRowHeight: CGFloat = 52.0
+		static let menuIconSize: CGFloat = 21.0
+		static let menuRightInset: CGFloat = 22.0
+		static let menuTextIconSpacing: CGFloat = 16.0
+		static let menuGroupSpacing: CGFloat = 26.0
+	}
+}
+
+#endif
+
 #if os(macOS)
 
 @MainActor enum DesignTokens {

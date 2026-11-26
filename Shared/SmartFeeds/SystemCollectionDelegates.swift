@@ -23,11 +23,7 @@ import Images
 	let fetchType: FetchType = .feedIDs([])
 
 	var smallIcon: IconImage? {
-		#if os(macOS)
 		Assets.Images.inboxFeed
-		#else
-		Assets.Images.todayFeed
-		#endif
 	}
 
 	func fetchArticles() -> Set<Article> {
@@ -70,11 +66,7 @@ import Images
 	let fetchType: FetchType = .feedIDs([])
 
 	var smallIcon: IconImage? {
-		#if os(macOS)
 		Assets.Images.newsletterFeed
-		#else
-		Assets.Images.todayFeed
-		#endif
 	}
 
 	func fetchArticles() -> Set<Article> {
@@ -117,11 +109,7 @@ import Images
 	let fetchType: FetchType = .feedIDs([])
 
 	var smallIcon: IconImage? {
-		#if os(macOS)
 		Assets.Images.allArticlesFeed
-		#else
-		Assets.Images.todayFeed
-		#endif
 	}
 
 	func fetchArticles() -> Set<Article> {
@@ -163,11 +151,7 @@ import Images
 	let fetchType: FetchType = .feedIDs([])
 
 	var smallIcon: IconImage? {
-		#if os(macOS)
 		Assets.Images.trashFeed
-		#else
-		IconImage(Assets.Images.trash, isSymbol: true, isBackgroundSuppressed: true)
-		#endif
 	}
 
 	func fetchArticles() -> Set<Article> {

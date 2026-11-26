@@ -527,10 +527,10 @@ a.footnote:hover,
 @supports (-webkit-touch-callout: none) {
 
 	body {
-		margin-top: 8px;
-		margin-bottom: 32px;
-		padding-left: 20px;
-		padding-right: 20px;
+		margin-top: 12px;
+		margin-bottom: 56px;
+		padding-left: var(--rillink-padding, 22px);
+		padding-right: var(--rillink-padding, 22px);
 		word-break: break-word;
 		-webkit-hyphens: auto;
 		-webkit-text-size-adjust: none;
@@ -538,21 +538,64 @@ a.footnote:hover,
 
 	:root {
 		color-scheme: light dark;
-		font: -apple-system-body;
-		font-size: [[font-size]]px;
-		--primary-accent-color: #086AEE;
-		--secondary-accent-color: #086AEE;
-		--block-quote-border-color: rgba(8, 106, 238, 0.35);
-		--ios-hover-color: rgba(8, 106, 238, 0.12);
+		--rillink-size: 17px;
+		--rillink-padding: 22px;
+		--primary-accent-color: var(--accent-color);
+		--secondary-accent-color: var(--accent-color);
+		--block-quote-border-color: rgba(41, 46, 53, 0.22);
+		--ios-hover-color: rgba(57, 132, 233, 0.12);
 	}
 
 	@media (prefers-color-scheme: dark) {
 		:root {
-			--primary-accent-color: #4A9BFF;
-			--secondary-accent-color: #5E9EF4;
-			--block-quote-border-color: rgba(94, 158, 244, 0.55);
-			--ios-hover-color: rgba(94, 158, 244, 0.18);
+			--primary-accent-color: var(--accent-color);
+			--secondary-accent-color: var(--accent-color);
+			--block-quote-border-color: rgba(96, 152, 233, 0.48);
+			--ios-hover-color: rgba(96, 152, 233, 0.18);
 		}
+	}
+
+	.articleTitle h1 {
+		font-size: 28px;
+		line-height: 1.24;
+	}
+
+	html.rillink-typography-live body {
+		transition: padding-left 180ms ease, padding-right 180ms ease;
+	}
+
+	html.rillink-typography-live .articleBody {
+		transition: font-size 140ms ease, line-height 140ms ease;
+	}
+
+	.rillinkUpNext {
+		margin-top: 44px;
+		padding-top: 22px;
+		border-top: 1px solid var(--reader-hairline-color);
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.rillinkUpNextEyebrow {
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--article-date-color);
+		margin-bottom: 8px;
+	}
+
+	.rillinkUpNextTitle {
+		font-size: 18px;
+		font-weight: 600;
+		line-height: 1.32;
+		color: var(--article-title-color);
+		margin-bottom: 6px;
+	}
+
+	.rillinkUpNextMeta {
+		font-size: 13px;
+		color: var(--article-date-color);
 	}
 
 	body a,

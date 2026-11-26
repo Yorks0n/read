@@ -15,11 +15,7 @@ import Account
 
 	public static let shared = SmartFeedsController()
 
-	#if os(macOS)
 	let nameForDisplay = NSLocalizedString("Rillink", comment: "System collections sidebar header")
-	#else
-	let nameForDisplay = NSLocalizedString("Smart Feeds", comment: "Smart Feeds group title")
-	#endif
 
 	var smartFeeds = [SidebarItem]()
 	let inboxFeed = SmartFeed(delegate: InboxFeedDelegate())
@@ -42,9 +38,8 @@ import Account
 		return false
 	}
 
-	/// The smart feeds shown in the sidebar. All smart feeds exist regardless.
+	/// The smart feeds shown in the sidebar / Home. All smart feeds exist regardless.
 	var shownSmartFeeds: [SidebarItem] {
-		#if os(macOS)
 		var feeds: [SidebarItem] = [inboxFeed]
 		if shouldShowNewsletterFeed {
 			feeds.append(newsletterFeed)
@@ -56,19 +51,6 @@ import Account
 		feeds.append(starredFeed)
 		feeds.append(trashFeed)
 		return feeds
-		#else
-		var feeds = [SidebarItem]()
-		if AppDefaults.showTodayFeed {
-			feeds.append(todayFeed)
-		}
-		if AppDefaults.showUnreadFeed {
-			feeds.append(unreadFeed)
-		}
-		if AppDefaults.showStarredFeed {
-			feeds.append(starredFeed)
-		}
-		return feeds
-		#endif
 	}
 
 	func isShown(_ smartFeed: SidebarItem) -> Bool {
@@ -76,11 +58,7 @@ import Account
 	}
 
 	private init() {
-		#if os(macOS)
 		self.smartFeeds = [inboxFeed, newsletterFeed, unreadFeed, allArticlesFeed, starredFeed, trashFeed]
-		#else
-		self.smartFeeds = [todayFeed, unreadFeed, starredFeed]
-		#endif
 
 		NotificationCenter.default.addObserver(
 			self,

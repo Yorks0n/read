@@ -10,6 +10,12 @@
     "(No Text)" : {
       "comment" : "No Text"
     },
+    "(Untitled)" : {
+      "comment" : "Untitled article"
+    },
+    "[github.com/Yorks0n/read](https://github.com/Yorks0n/read)" : {
+
+    },
     "%@ of %@" : {
       "comment" : "Status bar progress",
       "localizations" : {
@@ -21,17 +27,99 @@
         }
       }
     },
+    "%d article" : {
+      "comment" : "Single article count"
+    },
+    "%d articles" : {
+      "comment" : "Multiple article count"
+    },
+    "%d articles · %d unread" : {
+      "comment" : "Article and unread count",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$d articles · %2$d unread"
+          }
+        }
+      }
+    },
     "%d Days" : {
       "comment" : "Days count format"
+    },
+    "%d feeds · %d unread" : {
+      "comment" : "Folder context menu subtitle",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$d feeds · %2$d unread"
+          }
+        }
+      }
+    },
+    "%d items · Auto-clears after %@" : {
+      "comment" : "Trash retention subtitle",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$d items · Auto-clears after %2$@"
+          }
+        }
+      }
+    },
+    "%d items in Trash" : {
+      "comment" : "Trash count"
     },
     "%d min read" : {
       "comment" : "Estimated reading time"
     },
+    "%d saved article · %@ on disk" : {
+      "comment" : "Single archived article stats",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$d saved article · %2$@ on disk"
+          }
+        }
+      }
+    },
     "%d saved articles" : {
       "comment" : "Archive saved articles count"
     },
+    "%d saved articles · %@ on disk" : {
+      "comment" : "Archived articles stats",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$d saved articles · %2$@ on disk"
+          }
+        }
+      }
+    },
+    "%d selected" : {
+      "comment" : "Multi-select count"
+    },
+    "%d SUBSCRIPTION" : {
+      "comment" : "Single subscription count"
+    },
+    "%d subscriptions" : {
+      "comment" : "Folder feed count"
+    },
+    "%d SUBSCRIPTIONS" : {
+      "comment" : "Multiple subscriptions count"
+    },
     "%d unread" : {
-      "comment" : "Unread"
+      "comment" : "Unread count"
+    },
+    "%d unread article" : {
+      "comment" : "Single unread count"
+    },
+    "%d unread articles" : {
+      "comment" : "Multiple unread count"
     },
     "%dd ago" : {
       "comment" : "Days ago"
@@ -110,6 +198,9 @@
     "About Rillink" : {
       "comment" : "About Rillink"
     },
+    "Accent Color" : {
+      "comment" : "Accent Color setting"
+    },
     "Account" : {
       "comment" : "Account"
     },
@@ -117,7 +208,7 @@
       "comment" : "Account Error"
     },
     "Account Stats" : {
-      "comment" : "Account Stats screen title"
+      "comment" : "Account Stats\nAccount Stats screen title"
     },
     "Account Stats Help" : {
       "comment" : "Help link"
@@ -133,11 +224,14 @@
         }
       }
     },
+    "Accounts & Newsletter" : {
+      "comment" : "Settings section: Accounts"
+    },
     "Actions" : {
       "comment" : "Status bar gear menu accessibility label"
     },
     "Active" : {
-      "comment" : "Active\nActive badge",
+      "comment" : "Active",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -148,7 +242,7 @@
       }
     },
     "Activity Log" : {
-      "comment" : "Activity Log screen title"
+      "comment" : "Activity Log\nActivity Log screen title"
     },
     "Activity Log Help" : {
       "comment" : "Help link"
@@ -200,7 +294,7 @@
       "comment" : "Add Subscription subtitle"
     },
     "Add Subscription" : {
-      "comment" : "Add RSS subscription sheet title\nMagic Plus Add Subscription"
+      "comment" : "Menu: Add Subscription"
     },
     "Adding %@ to Read." : {
       "comment" : "A description of an action that adds a feed to a folder.",
@@ -224,8 +318,11 @@
     "All" : {
       "comment" : "All sources filter"
     },
+    "All Accounts" : {
+      "comment" : "Scope"
+    },
     "All Articles" : {
-      "comment" : "All Articles system collection\nDefault back label\nDefault timeline title"
+      "comment" : "All Articles\nAll Articles system collection"
     },
     "All articles in Trash will be permanently deleted from this device and iCloud. Emails on your mail server will not be affected." : {
       "comment" : "Empty Trash alert message"
@@ -233,11 +330,14 @@
     "All articles in Trash will be permanently deleted from this device and iCloud. This cannot be undone." : {
       "comment" : "Empty Trash alert message"
     },
+    "All articles in Trash will be permanently deleted." : {
+      "comment" : "Empty trash message"
+    },
+    "All caught up." : {
+      "comment" : "All caught up empty state"
+    },
     "All items in Trash will be permanently deleted from this Mac and iCloud." : {
       "comment" : "Empty Trash confirmation message"
-    },
-    "All Unread" : {
-      "comment" : "All Unread pseudo-feed title"
     },
     "Allow JavaScript in articles" : {
       "comment" : "Allow JS row"
@@ -254,6 +354,9 @@
     "Always Use Reader View" : {
       "comment" : "Always Use Reader View"
     },
+    "Amber" : {
+      "comment" : "Amber accent color"
+    },
     "API URL: https://fresh.rss.net/api/greader.php" : {
       "comment" : "FreshRSS API Helper"
     },
@@ -267,7 +370,7 @@
       "comment" : "IMAP password"
     },
     "Appearance" : {
-      "comment" : "Aa appearance\nAppearance mode row\nPreferences"
+      "comment" : "Settings section: Appearance"
     },
     "Application Credentials" : {
       "comment" : "Inoreader OAuth credentials section"
@@ -276,7 +379,7 @@
       "comment" : "Apply retention button"
     },
     "Archive" : {
-      "comment" : "Archive label\nArchive system collection\nSwipe archive"
+      "comment" : "Archive system collection\nContext: Archive\nMenu: Archive"
     },
     "Archive (E)" : {
       "comment" : "Archive"
@@ -289,6 +392,9 @@
     },
     "Archived" : {
       "comment" : "Archived label"
+    },
+    "Archived articles from this subscription will remain saved." : {
+      "comment" : "Archive preserved note"
     },
     "Are you sure you want to delete %d feeds?" : {
       "comment" : "Delete feeds alert message"
@@ -322,17 +428,23 @@
     "Are you sure you want to delete the theme “%@”?" : {
       "comment" : "Delete Theme Message"
     },
+    "Are you sure you want to remove this account? Rillink will no longer be able to access articles and feeds unless the account is added again." : {
+      "comment" : "Log Out and Remove Account"
+    },
     "Are you sure you want to remove this account? This cannot be undone." : {
       "comment" : "Remove Account"
     },
     "Article" : {
-      "comment" : "Article\nQuick Find article badge"
+      "comment" : "Article"
     },
     "Article & Account Databases" : {
       "comment" : "Databases storage row"
     },
     "Article Content Records" : {
       "comment" : "Article content records header"
+    },
+    "Article List" : {
+      "comment" : "Article List layout"
     },
     "Article list density" : {
       "comment" : "Article list density row"
@@ -341,7 +453,7 @@
       "comment" : "Advanced section"
     },
     "Article Retention (RSS)" : {
-      "comment" : "RSS article retention section\nRSS retention section"
+      "comment" : "RSS article retention section"
     },
     "Article Search" : {
       "comment" : "Article Search"
@@ -352,11 +464,14 @@
     "Article Theme" : {
       "comment" : "Article Theme"
     },
+    "Article Themes & JavaScript" : {
+      "comment" : "Article themes"
+    },
     "Article URL" : {
       "comment" : "Read later URL"
     },
     "Articles" : {
-      "comment" : "Articles"
+      "comment" : "Articles\nSearch section articles"
     },
     "Ascending" : {
       "comment" : "Sort direction",
@@ -415,7 +530,7 @@
       "comment" : "Local cache footer"
     },
     "Back" : {
-      "comment" : "Back fallback"
+      "comment" : "Back to previous menu"
     },
     "Back to List (Esc)" : {
       "comment" : "Back to Management"
@@ -423,11 +538,20 @@
     "Behavior" : {
       "comment" : "Behavior"
     },
+    "Blue" : {
+      "comment" : "Blue accent color"
+    },
     "Browser & Refresh" : {
       "comment" : "General browser & refresh section"
     },
-    "Bug Tracker" : {
-      "comment" : "Bug Tracker"
+    "Built upon [NetNewsWire](https://github.com/Ranchero-Software/NetNewsWire) by Brent Simmons and contributors, and [FMDB](https://github.com/ccgus/fmdb) by [Flying Meat Software](http://flyingmeat.com/)." : {
+
+    },
+    "By Date" : {
+      "comment" : "Group by date"
+    },
+    "By Source" : {
+      "comment" : "Group by source"
     },
     "Cache pruned and databases compacted. No expired articles found." : {
       "comment" : "Compact finished none purged"
@@ -448,7 +572,7 @@
       "comment" : "Feed finder"
     },
     "Cancel" : {
-      "comment" : "Cancel\nCancel button",
+      "comment" : "Cancel\nCancel button\nCancel search",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -491,6 +615,9 @@
     },
     "Choose Mailbox" : {
       "comment" : "Mailbox picker"
+    },
+    "Choose whether to keep the feeds in this folder as unfiled subscriptions or remove them." : {
+      "comment" : "Delete folder message"
     },
     "Clean Now" : {
       "comment" : "Clean Now"
@@ -546,6 +673,9 @@
     "Close Image" : {
       "comment" : "Close Image"
     },
+    "Close Menu" : {
+      "comment" : "Close overlay menu"
+    },
     "Collapse" : {
       "comment" : "Collapse"
     },
@@ -562,7 +692,7 @@
       "comment" : "Comfortable timeline density"
     },
     "Compact" : {
-      "comment" : "Compact line height"
+      "comment" : "Compact article list layout\nCompact line height"
     },
     "Completed" : {
       "comment" : "Completed"
@@ -583,7 +713,7 @@
       "comment" : "Connect IMAP title"
     },
     "Connected" : {
-      "comment" : "Connected badge"
+      "comment" : "IMAP connected"
     },
     "Connected Sync Accounts" : {
       "comment" : "Accounts section"
@@ -605,7 +735,7 @@
       "comment" : "Copied redirect URI"
     },
     "Copy" : {
-      "comment" : "Command\nCopy redirect URI"
+      "comment" : "Copy redirect URI"
     },
     "Copy Article URL" : {
       "comment" : "Command"
@@ -621,6 +751,9 @@
     },
     "Copy Home Page URL" : {
       "comment" : "Command"
+    },
+    "Copy Link" : {
+      "comment" : "Context: Copy Link\nMenu: Copy Link"
     },
     "Couldn’t complete the iCloud scan because of an error:" : {
       "comment" : "Scan error alert title"
@@ -662,7 +795,7 @@
       "comment" : "Help link"
     },
     "Dark" : {
-      "comment" : "Appearance dark\nDark"
+      "comment" : "Dark\nDark theme"
     },
     "Databases" : {
       "comment" : "Database size row label"
@@ -706,7 +839,7 @@
       "comment" : "Article retention footer"
     },
     "Delete" : {
-      "comment" : "Delete button\nSwipe delete permanently",
+      "comment" : "Delete button\nDelete permanently",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -717,7 +850,7 @@
       }
     },
     "Delete “%@”?" : {
-      "comment" : "Delete account alert title",
+      "comment" : "Delete folder\nDelete folder confirmation",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -740,7 +873,13 @@
       "comment" : "command"
     },
     "Delete Folder" : {
-      "comment" : "Command"
+      "comment" : "Command\nContext: Delete Folder"
+    },
+    "Delete Folder (Keep Feeds)" : {
+      "comment" : "Delete folder keep feeds\nKeep feeds"
+    },
+    "Delete Folder & Unsubscribe" : {
+      "comment" : "Delete all\nDelete folder and feeds"
     },
     "Delete Folders" : {
       "comment" : "command"
@@ -749,7 +888,7 @@
       "comment" : "Delete Items"
     },
     "Delete Permanently" : {
-      "comment" : "Delete Permanently button"
+      "comment" : "Context: Delete Permanently\nDelete Permanently\nDelete Permanently button\nMenu: Delete Permanently"
     },
     "Delete Permanently?" : {
       "comment" : "Confirm permanent delete title"
@@ -789,6 +928,9 @@
     "Developer Portal…" : {
       "comment" : "Open Inoreader Developer Portal"
     },
+    "Diagnostics" : {
+      "comment" : "Settings section: Diagnostics"
+    },
     "Dinosaurs" : {
       "comment" : "Dinosaurs"
     },
@@ -797,6 +939,9 @@
     },
     "Dismiss" : {
       "comment" : "Dismiss"
+    },
+    "Display" : {
+      "comment" : "Menu: Reader Display\nReader Display settings"
     },
     "Display Density" : {
       "comment" : "Density tooltip"
@@ -814,7 +959,7 @@
       "comment" : "No Inoreader"
     },
     "Done" : {
-      "comment" : "Done"
+      "comment" : "Done\nDone multi-select"
     },
     "Dot" : {
       "comment" : "Unread count dot"
@@ -843,6 +988,12 @@
     "Edit" : {
       "comment" : "Edit mailbox"
     },
+    "Edit Folders" : {
+      "comment" : "Edit Folders title\nMenu: Edit Folders"
+    },
+    "Edit Subscription" : {
+      "comment" : "Context: Edit Subscription\nMenu: Edit Subscription"
+    },
     "Editorial" : {
       "comment" : "Editorial timeline density"
     },
@@ -853,19 +1004,19 @@
       "comment" : "IMAP username"
     },
     "Email Newsletters (IMAP)" : {
-      "comment" : "Email newsletters section\nIMAP account section"
+      "comment" : "IMAP account section"
     },
     "Empty Trash" : {
-      "comment" : "Empty Trash button"
+      "comment" : "Confirm empty trash\nContext: Empty Trash\nEmpty Trash button\nMenu: Empty Trash"
     },
     "Empty Trash Now…" : {
       "comment" : "Empty trash now"
     },
     "Empty Trash?" : {
-      "comment" : "Empty Trash alert title\nEmpty Trash confirmation title"
+      "comment" : "Empty Trash alert title\nEmpty trash title"
     },
     "Empty Trash…" : {
-      "comment" : "Command"
+      "comment" : "Empty Trash"
     },
     "Enable Email Newsletters (IMAP)" : {
       "comment" : "Enable IMAP toggle"
@@ -886,7 +1037,7 @@
       "comment" : "Error - Reader View"
     },
     "Error Log" : {
-      "comment" : "Error Log window title"
+      "comment" : "Error Log"
     },
     "Error Log Help" : {
       "comment" : "Help link"
@@ -933,8 +1084,8 @@
     "Export Rillink Crash Log" : {
       "comment" : "Export Crash Log panel title"
     },
-    "Export Subscriptions" : {
-      "comment" : "Export Subscriptions"
+    "Export Subscriptions (OPML)" : {
+      "comment" : "Export OPML"
     },
     "Export to:" : {
       "comment" : "Export OPML"
@@ -999,10 +1150,13 @@
       "comment" : "Timeline Layout: switch that shows the feed name and date above the title in the timeline"
     },
     "Feeds" : {
-      "comment" : "Feeds"
+      "comment" : "Feeds\nUnfiled RSS feeds collection\nUnfiled RSS feeds row"
     },
     "Fetching" : {
       "comment" : "Fetching"
+    },
+    "Filter by Source" : {
+      "comment" : "Menu: Filter by Source\nSource filter header"
     },
     "Filter Read Articles" : {
       "comment" : "Filter Read Articles"
@@ -1014,7 +1168,7 @@
       "comment" : "Unread filter tooltip"
     },
     "Find in Article" : {
-      "comment" : "Find in Article"
+      "comment" : "Find in Article\nMenu: Find in Article"
     },
     "Find in Article (⌘F)" : {
       "comment" : "Find in article"
@@ -1044,13 +1198,16 @@
       "comment" : "Enter Focus Mode\nFocus Mode"
     },
     "Folder" : {
-      "comment" : "Quick Find folder badge"
+      "comment" : "Label for choosing the folder a feed is added to"
     },
     "Folder Inspector" : {
       "comment" : "Folder Inspector window title"
     },
+    "Folder Name" : {
+      "comment" : "Folder name"
+    },
     "Folders" : {
-      "comment" : "Folders"
+      "comment" : "Folders\nHome folders section title\nSearch section folders"
     },
     "Folders, smart feeds, and authors with avatars" : {
       "comment" : "Feed Icons setting: explains when Automatic shows feed icons"
@@ -1071,7 +1228,7 @@
       "comment" : "WebView extraction"
     },
     "General" : {
-      "comment" : "Preferences",
+      "comment" : "Preferences\nSettings section: General",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1102,6 +1259,9 @@
     "Go To Today" : {
       "comment" : "Go To Today"
     },
+    "Graphite" : {
+      "comment" : "Graphite accent color"
+    },
     "Grayscale feed icons" : {
       "comment" : "Grayscale feed icons row"
     },
@@ -1110,6 +1270,9 @@
     },
     "Group by Feed" : {
       "comment" : "Group by Feed"
+    },
+    "Grouping" : {
+      "comment" : "Grouping section"
     },
     "Help" : {
       "comment" : "Help"
@@ -1124,13 +1287,16 @@
       "comment" : "Unread count hidden"
     },
     "Hide" : {
-      "comment" : "Hide"
+      "comment" : "Hide\nHide unread counts"
     },
     "Hide Read Articles" : {
       "comment" : "Command"
     },
     "Hide Read Feeds" : {
       "comment" : "Command"
+    },
+    "Hide Read Items" : {
+      "comment" : "Menu: Hide Read Items"
     },
     "Hide Sidebar" : {
       "comment" : "Command"
@@ -1143,6 +1309,12 @@
     },
     "Hide Theme Menu in Status Bar" : {
       "comment" : "Command"
+    },
+    "Home" : {
+      "comment" : "Start page: Home"
+    },
+    "Horizontal Margins" : {
+      "comment" : "Reader margins"
     },
     "How to Optimize iCloud Syncing" : {
       "comment" : "Help link"
@@ -1164,6 +1336,9 @@
     "iCloud auto-cleanup" : {
       "comment" : "iCloud auto-cleanup row"
     },
+    "iCloud Auto-Cleanup" : {
+      "comment" : "iCloud auto cleanup picker in Account Inspector"
+    },
     "iCloud auto-cleanup schedule updated." : {
       "comment" : "iCloud schedule updated"
     },
@@ -1180,7 +1355,7 @@
       "comment" : "iCloud cleanup none deleted"
     },
     "iCloud Storage Stats" : {
-      "comment" : "iCloud Storage Stats window title"
+      "comment" : "iCloud Stats\niCloud Storage Stats window title"
     },
     "Image & Thumbnail Cache" : {
       "comment" : "Image cache storage row"
@@ -1197,8 +1372,8 @@
     "Import Failed" : {
       "comment" : "Import Failed"
     },
-    "Import Subscriptions" : {
-      "comment" : "Import Subscriptions"
+    "Import Subscriptions (OPML)" : {
+      "comment" : "Import OPML"
     },
     "Import Theme" : {
       "comment" : "Import Theme"
@@ -1207,7 +1382,7 @@
       "comment" : "Import OPML"
     },
     "Inbox" : {
-      "comment" : "Inbox source filter\nInbox system collection"
+      "comment" : "Inbox source filter\nInbox system collection\nStart page: Inbox"
     },
     "Inbox (Read Later)" : {
       "comment" : "Inbox settings section"
@@ -1215,8 +1390,11 @@
     "Inbox & Mail" : {
       "comment" : "Preferences"
     },
+    "Indigo" : {
+      "comment" : "Indigo accent color"
+    },
     "Inoreader OAuth 2.0" : {
-      "comment" : "Inoreader OAuth sheet title\nInoreader OAuth title"
+      "comment" : "Inoreader OAuth title"
     },
     "Inspector" : {
       "comment" : "Inspector window title"
@@ -1286,6 +1464,9 @@
     "Last Month" : {
       "comment" : "Time section Last Month"
     },
+    "Last Opened" : {
+      "comment" : "Start page: last opened"
+    },
     "Last Response" : {
       "comment" : "Last HTTP Response"
     },
@@ -1296,10 +1477,10 @@
       "comment" : "Layout"
     },
     "Light" : {
-      "comment" : "Appearance light\nLight"
+      "comment" : "Light\nLight theme"
     },
     "Line Height" : {
-      "comment" : "Aa line height"
+      "comment" : "Line Height"
     },
     "Lines" : {
       "comment" : "Lines"
@@ -1308,7 +1489,7 @@
       "comment" : "Link"
     },
     "Local" : {
-      "comment" : "Local Account\nLocal badge",
+      "comment" : "Local Account",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1359,14 +1540,20 @@
     "Mailbox removed. The Newsletter section has been hidden without modifying emails on your server." : {
       "comment" : "Mailbox removed status"
     },
+    "Manage Newsletter" : {
+      "comment" : "Menu: Manage Newsletter"
+    },
     "Manually" : {
       "comment" : "Manually"
+    },
+    "Margins" : {
+      "comment" : "Margins"
     },
     "Mark Above as Read" : {
       "comment" : "Command"
     },
     "Mark All as Read" : {
-      "comment" : "Command"
+      "comment" : "Command\nConfirm\nConfirm mark all as read\nContext: Mark All as Read\nMenu: Mark All as Read"
     },
     "Mark All as Read in “%@”" : {
       "comment" : "Command"
@@ -1379,6 +1566,9 @@
     },
     "Mark as Read (M)" : {
       "comment" : "Mark read"
+    },
+    "Mark as Read on Opening" : {
+      "comment" : "Auto mark read"
     },
     "Mark as Starred" : {
       "comment" : "Command"
@@ -1398,14 +1588,17 @@
     "Mark Fetched Emails as Read on Server" : {
       "comment" : "Mark as read toggle"
     },
+    "Mark Old Articles Read" : {
+      "comment" : "Menu: Mark Old Articles Read\nSubmenu title"
+    },
     "Mark Read" : {
-      "comment" : "command"
+      "comment" : "Context: Mark Read\nMenu: Mark Read\ncommand"
     },
     "Mark Starred" : {
       "comment" : "command"
     },
     "Mark Unread" : {
-      "comment" : "command"
+      "comment" : "Context: Mark Unread\nMenu: Mark Unread\ncommand"
     },
     "Mark Unstarred" : {
       "comment" : "command"
@@ -1428,6 +1621,9 @@
     "Minimal" : {
       "comment" : "Minimal timeline density"
     },
+    "Modified from [NetNewsWire](https://github.com/Ranchero-Software/NetNewsWire) (MIT License)" : {
+
+    },
     "More" : {
       "comment" : "More"
     },
@@ -1437,8 +1633,11 @@
     "Move into Inbox" : {
       "comment" : "Command"
     },
+    "Move to Folder" : {
+      "comment" : "Context: Move to Folder\nMove feed to folder"
+    },
     "Move to Trash" : {
-      "comment" : "Command"
+      "comment" : "Context: Move to Trash\nMenu: Move to Trash\nMove to Trash"
     },
     "Move to Trash (⌫)" : {
       "comment" : "Move to Trash"
@@ -1493,13 +1692,13 @@
       "comment" : "Command"
     },
     "New Folder" : {
-      "comment" : "Magic Plus New Folder"
+      "comment" : "Command\nMenu: New Folder"
     },
     "New Folder…" : {
       "comment" : "Command"
     },
     "New York" : {
-      "comment" : "Serif reader font"
+      "comment" : "Serif reader font\nSerif typeface"
     },
     "Newest Article on Top" : {
       "comment" : "Sort direction",
@@ -1515,8 +1714,17 @@
     "Newest first" : {
       "comment" : "Sort newest\nSort newest first"
     },
+    "Newest First" : {
+      "comment" : "Sort newest first"
+    },
     "Newsletter" : {
       "comment" : "Newsletter source filter\nNewsletter system collection"
+    },
+    "Newsletter (IMAP)" : {
+      "comment" : "Newsletter IMAP"
+    },
+    "Newsletter Settings" : {
+      "comment" : "Context: Newsletter Settings"
     },
     "Newsletter Setup" : {
       "comment" : "Magic Plus Newsletter Setup"
@@ -1525,7 +1733,7 @@
       "comment" : "Newsletters feed name"
     },
     "Next Article" : {
-      "comment" : "Next Article"
+      "comment" : "Menu: Next Article\nNext Article"
     },
     "Next Match" : {
       "comment" : "Find next"
@@ -1539,6 +1747,12 @@
     "No Activity Logged" : {
       "comment" : "Activity log empty state"
     },
+    "No archived articles yet.\nArchive any article to save it offline forever." : {
+      "comment" : "Empty archive"
+    },
+    "No articles here yet." : {
+      "comment" : "Generic empty timeline"
+    },
     "No current activity." : {
       "comment" : "Current Activity empty state"
     },
@@ -1551,17 +1765,29 @@
     "No expired articles in Trash." : {
       "comment" : "No expired trash"
     },
+    "No Grouping" : {
+      "comment" : "No grouping"
+    },
     "No Newsletter mailbox configured" : {
       "comment" : "Unconfigured mail title"
     },
+    "No saved links yet.\nSwipe left and choose Save a Link, or share from Safari." : {
+      "comment" : "Empty inbox"
+    },
     "None" : {
       "comment" : "None"
+    },
+    "Not Configured" : {
+      "comment" : "IMAP not configured"
     },
     "Not updated yet" : {
       "comment" : "Status bar: no refresh has completed yet"
     },
     "Notifications" : {
       "comment" : "Notifications"
+    },
+    "Notifications & System Settings" : {
+      "comment" : "System settings"
     },
     "Notifications are not enabled" : {
       "comment" : "Notifications are not enabled."
@@ -1573,9 +1799,6 @@
     "Notifications need to be enabled in the Settings app." : {
       "comment" : "Notifications need to be enabled in the Settings app."
     },
-    "Notifications, Badge, Data, and More" : {
-      "comment" : "Notifications, Badge, Data, and More"
-    },
     "Notify About New Articles" : {
       "comment" : "Notify About New Articles"
     },
@@ -1584,6 +1807,21 @@
     },
     "OK" : {
       "comment" : "OK button"
+    },
+    "Older than 1 Day" : {
+      "comment" : "1 day"
+    },
+    "Older than 1 Month" : {
+      "comment" : "1 month"
+    },
+    "Older than 1 Week" : {
+      "comment" : "1 week"
+    },
+    "Older than 2 Weeks" : {
+      "comment" : "2 weeks"
+    },
+    "Older than 3 Days" : {
+      "comment" : "3 days"
     },
     "Oldest Article on Top" : {
       "comment" : "Sort direction",
@@ -1599,11 +1837,20 @@
     "Oldest first" : {
       "comment" : "Sort oldest\nSort oldest first"
     },
+    "Oldest First" : {
+      "comment" : "Sort oldest first"
+    },
     "Only emails received within the selected sync period are imported. Deleting or trashing newsletter articles in Rillink never deletes or modifies emails on your mail server." : {
       "comment" : "Mail sync period & read-only deletion footer"
     },
     "Open" : {
       "comment" : "Open"
+    },
+    "Open Article" : {
+      "comment" : "Context: Open Article"
+    },
+    "Open Articles" : {
+      "comment" : "Context: Open Articles"
     },
     "Open Folder…" : {
       "comment" : "Open crash logs folder"
@@ -1612,7 +1859,7 @@
       "comment" : "Command"
     },
     "Open in Browser" : {
-      "comment" : "Command"
+      "comment" : "Command\nContext: Open in Browser\nMenu: Open in Browser"
     },
     "Open In Browser" : {
       "comment" : "Open In Browser"
@@ -1628,6 +1875,9 @@
     },
     "Open links in background" : {
       "comment" : "Open links in background row"
+    },
+    "Open Links in Default Browser" : {
+      "comment" : "System browser toggle"
     },
     "Open Links in Read" : {
       "comment" : "Open Links in Read"
@@ -1661,6 +1911,15 @@
     },
     "OPML Subscriptions" : {
       "comment" : "OPML subscriptions row"
+    },
+    "Ordering" : {
+      "comment" : "Ordering section"
+    },
+    "Ordering & Grouping" : {
+      "comment" : "Menu: Ordering & Grouping\nSubmenu header"
+    },
+    "Other" : {
+      "comment" : "Other source group"
     },
     "Overwrite" : {
       "comment" : "Overwrite"
@@ -1705,7 +1964,7 @@
       "comment" : "Timeline Layout: header for the preview that shows a thumbnail"
     },
     "Previous Article" : {
-      "comment" : "Previous Article"
+      "comment" : "Menu: Previous Article\nPrevious Article"
     },
     "Previous Match" : {
       "comment" : "Find previous"
@@ -1728,6 +1987,9 @@
     "Quick Import (⌘N)" : {
       "comment" : "Magic Plus tooltip"
     },
+    "Re-authorize" : {
+      "comment" : "Re-authorize OAuth account"
+    },
     "Re-authorize Inoreader" : {
       "comment" : "Inoreader OAuth reauth title"
     },
@@ -1738,7 +2000,7 @@
       "comment" : "Re-authorize OAuth account"
     },
     "Read" : {
-      "comment" : "Read row label\nSwipe read"
+      "comment" : "Read row label"
     },
     "Read (Default)" : {
       "comment" : "Read default theme"
@@ -1770,6 +2032,12 @@
     "Reader View" : {
       "comment" : "Reader View"
     },
+    "Reading" : {
+      "comment" : "Settings section: Reading"
+    },
+    "Recently Archived" : {
+      "comment" : "Sort recently archived"
+    },
     "Recipient Filter (e.g. you+sub@gmail.com)" : {
       "comment" : "Recipient filter"
     },
@@ -1780,19 +2048,19 @@
       "comment" : "Reduce motion row"
     },
     "Refresh" : {
-      "comment" : "Refresh"
+      "comment" : "Context: Refresh\nMenu: Refresh\nRefresh"
     },
     "Refresh feeds" : {
       "comment" : "Refresh feeds row"
     },
     "Refresh Feeds" : {
-      "comment" : "Refresh interval picker"
+      "comment" : "Refresh Feeds"
     },
     "Refresh feeds on launch" : {
       "comment" : "Refresh feeds on launch row"
     },
     "Refresh on Launch" : {
-      "comment" : "Refresh on launch toggle"
+      "comment" : "Refresh on Launch"
     },
     "Refresh Scan" : {
       "comment" : "Refresh scan button"
@@ -1803,11 +2071,11 @@
     "Relaxed" : {
       "comment" : "Relaxed line height"
     },
-    "Release Notes" : {
-      "comment" : "Release Notes"
+    "Reload Article" : {
+      "comment" : "Menu: Reload Article"
     },
     "Remove" : {
-      "comment" : "Remove mailbox"
+      "comment" : "Remove"
     },
     "Remove Account" : {
       "comment" : "Remove Account"
@@ -1816,7 +2084,7 @@
       "comment" : "Remove mailbox button"
     },
     "Remove from Archive" : {
-      "comment" : "Command"
+      "comment" : "Context: Remove from Archive\nMenu: Remove from Archive"
     },
     "Remove from Archive (E)" : {
       "comment" : "Unarchive"
@@ -1825,7 +2093,7 @@
       "comment" : "Compact finished with purged count"
     },
     "Rename" : {
-      "comment" : "Command"
+      "comment" : "Command\nRename"
     },
     "Rename “%@”" : {
       "comment" : "Rename feed"
@@ -1833,20 +2101,29 @@
     "Rename %@ to:" : {
       "comment" : "Rename sheet"
     },
+    "Rename Folder" : {
+      "comment" : "Context: Rename Folder\nMenu: Rename Folder\nRename folder"
+    },
     "Restore" : {
-      "comment" : "Swipe restore"
+      "comment" : "Context: Restore\nRestore from Trash"
+    },
+    "Restore All" : {
+      "comment" : "Context: Restore All\nMenu: Restore All"
+    },
+    "Restore Article" : {
+      "comment" : "Menu: Restore Article"
+    },
+    "Restore Defaults" : {
+      "comment" : "Restore default display settings"
     },
     "Restore from Trash" : {
-      "comment" : "Command"
+      "comment" : "Restore from Trash"
     },
     "Return to Previous Scan Results" : {
       "comment" : "Return to previous scan results button"
     },
     "Rillink" : {
       "comment" : "System collections sidebar header"
-    },
-    "Rillink Help" : {
-      "comment" : "Rillink Help"
     },
     "Rillink will use your iCloud account to sync your subscriptions across your Mac and iOS devices." : {
       "comment" : "iCloud"
@@ -1863,11 +2140,17 @@
     "Safari" : {
       "comment" : "Default browser fallback"
     },
+    "Sage" : {
+      "comment" : "Sage accent color"
+    },
     "Save" : {
-      "comment" : "Quick Save button\nSave button"
+      "comment" : "Save button"
+    },
+    "Save ${url} to Read Later" : {
+
     },
     "Save a Link" : {
-      "comment" : "Magic Plus Save a Link"
+      "comment" : "Context: Save a Link\nMenu: Save a Link"
     },
     "Save a Link to Inbox" : {
       "comment" : "Quick Save title"
@@ -1875,17 +2158,26 @@
     "Save Configuration" : {
       "comment" : "Save IMAP config"
     },
+    "Save Link to Read Later" : {
+      "comment" : "Save Link to Read Later"
+    },
     "Save Link to Read Later…" : {
       "comment" : "Command\nMenu item"
     },
     "Save to Read Later" : {
-      "comment" : "Save to Read Later title\nSave to Read Later window title"
+      "comment" : "Save to Read Later title"
+    },
+    "Saved %@ to Read Later." : {
+
     },
     "Saved to Inbox" : {
       "comment" : "Saved toast"
     },
     "Saved web pages are extracted locally on-device into your Read Later feed and synced across devices when using iCloud." : {
       "comment" : "Read Later settings footer"
+    },
+    "Saves a web link into Read Later for offline reading and iCloud sync." : {
+
     },
     "Saving link to Inbox…" : {
       "comment" : "Saving toast"
@@ -1912,10 +2204,19 @@
       "comment" : "Scroll Up"
     },
     "Search" : {
-      "comment" : "Search"
+      "comment" : "Context: Search\nMenu: Search\nSearch"
+    },
+    "Search Archive" : {
+      "comment" : "Context: Search Archive"
     },
     "Search Articles" : {
-      "comment" : "Search Articles"
+      "comment" : "Menu: Search Articles\nSearch Articles"
+    },
+    "Search articles, folders, feeds…" : {
+      "comment" : "Global search placeholder"
+    },
+    "Search in %@…" : {
+      "comment" : "Scoped search placeholder"
     },
     "Search Results" : {
       "comment" : "Search Results header"
@@ -1931,6 +2232,9 @@
     },
     "See first unread article" : {
       "comment" : "First Unread"
+    },
+    "Select Articles" : {
+      "comment" : "Menu: Select Articles"
     },
     "Select Next Down" : {
       "comment" : "Select Next Down"
@@ -1979,16 +2283,19 @@
       "comment" : "Self hosted Account"
     },
     "Settings" : {
-      "comment" : "Settings"
+      "comment" : "Menu: Settings\nSettings"
     },
     "Settings… (⌘,)" : {
       "comment" : "Settings tooltip"
     },
     "SF Pro" : {
-      "comment" : "Sans-serif reader font"
+      "comment" : "Sans typeface\nSans-serif reader font"
     },
     "Share" : {
       "comment" : "Share button"
+    },
+    "Share Article" : {
+      "comment" : "Context: Share Article\nMenu: Share Article"
     },
     "Share Stats" : {
       "comment" : "Share stats menu item"
@@ -1997,7 +2304,10 @@
       "comment" : "Share…"
     },
     "Show" : {
-      "comment" : "Show"
+      "comment" : "Show\nShow unread counts"
+    },
+    "Show All Articles" : {
+      "comment" : "Show All Articles toggle"
     },
     "Show All Articles in sidebar" : {
       "comment" : "Show All Articles row"
@@ -2057,7 +2367,7 @@
       "comment" : "Timeline Layout: explains the Full Title, No Preview choice"
     },
     "Sidebar" : {
-      "comment" : "Sidebar preferences section"
+      "comment" : "Sidebar"
     },
     "Sidebar & Reading" : {
       "comment" : "Sidebar & reading section"
@@ -2128,8 +2438,11 @@
     "Sort Oldest to Newest" : {
       "comment" : "Sort Oldest to Newest"
     },
+    "Source: %@" : {
+      "comment" : "Active source filter"
+    },
     "Standard" : {
-      "comment" : "Standard line height\nStandard reading measure"
+      "comment" : "Standard article list layout\nStandard line height\nStandard reading measure"
     },
     "Star" : {
       "comment" : "Star"
@@ -2139,6 +2452,9 @@
     },
     "Starred" : {
       "comment" : "Starred"
+    },
+    "Start Page" : {
+      "comment" : "Start Page setting"
     },
     "Status Bar" : {
       "comment" : "Main window status bar accessibility label"
@@ -2155,17 +2471,26 @@
     "Storage & Cache" : {
       "comment" : "Storage & Cache settings title"
     },
+    "Storage & Retention" : {
+      "comment" : "Settings section: Storage"
+    },
+    "Storage, Archive & Trash" : {
+      "comment" : "Storage settings"
+    },
     "Subscription" : {
       "comment" : "Quick Find feed badge"
     },
     "Subscriptions" : {
-      "comment" : "Sidebar Subscriptions group title"
+      "comment" : "Search section subscriptions\nSettings section: Subscriptions"
     },
     "Swipe a feed to show the action menu and delete button." : {
       "comment" : "Dinosaurs swipe hint."
     },
     "Swipe Between Articles" : {
       "comment" : "Swipe Between Articles"
+    },
+    "Swipe left anywhere for menu · Hold any item for actions" : {
+      "comment" : "First-run gesture hint"
     },
     "Sync content of unread articles" : {
       "localizations" : {
@@ -2210,7 +2535,7 @@
       "comment" : "Syncing"
     },
     "System" : {
-      "comment" : "Appearance system\nSystem"
+      "comment" : "System\nSystem theme"
     },
     "System Default (%@)" : {
       "comment" : "Default browser item title format\nSystem default browser format",
@@ -2235,6 +2560,9 @@
     "Testing…" : {
       "comment" : "Testing"
     },
+    "Text Size" : {
+      "comment" : "Text Size"
+    },
     "The name can be anything you want. You can even use emoji. 🎸" : {
       "localizations" : {
         "es" : {
@@ -2255,7 +2583,7 @@
       "comment" : "Theme installed"
     },
     "Theme" : {
-      "comment" : "Theme"
+      "comment" : "Theme\nTheme label\nTheme setting"
     },
     "Theme & Typography" : {
       "comment" : "Appearance section"
@@ -2310,7 +2638,7 @@
       "comment" : "Theme import error — value missing from Info.plist"
     },
     "This Week" : {
-      "comment" : "Time section This Week"
+      "comment" : "Timeline This Week group"
     },
     "This will delete any not-starred content records.\n\nThis may take several minutes." : {
       "comment" : "Clean up confirmation when plan is stale"
@@ -2320,6 +2648,9 @@
     },
     "This will delete:" : {
       "comment" : "Clean up confirmation prefix"
+    },
+    "This will permanently remove the article from this device and iCloud. Emails on your mail server will not be affected. This cannot be undone." : {
+      "comment" : "Confirm permanent delete message"
     },
     "Thumbnails" : {
       "comment" : "Thumbnails"
@@ -2365,7 +2696,7 @@
       }
     },
     "Title" : {
-      "comment" : "Timeline column header",
+      "comment" : "Optional title\nTimeline column header",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2376,7 +2707,7 @@
       }
     },
     "Title (Optional)" : {
-      "comment" : "Read later title"
+      "comment" : "Feed title placeholder\nRead later title"
     },
     "Title and Preview" : {
       "comment" : "Title and Preview"
@@ -2400,7 +2731,7 @@
       "comment" : "To enable notifications, open Notifications in System Preferences, then find Read in the list."
     },
     "Today" : {
-      "comment" : "Time section Today\nToday pseudo-feed title"
+      "comment" : "Timeline Today group\nToday pseudo-feed title"
     },
     "Toggle Read (M)" : {
       "comment" : "Toggle Read"
@@ -2433,7 +2764,7 @@
       "comment" : "Totals section"
     },
     "Trash" : {
-      "comment" : "Swipe move to trash\nTrash system collection"
+      "comment" : "Move to Trash\nTrash system collection"
     },
     "Trash & Expiration" : {
       "comment" : "Trash settings section"
@@ -2444,8 +2775,8 @@
     "Trash is already empty." : {
       "comment" : "Trash already empty"
     },
-    "Troubleshooting" : {
-      "comment" : "Troubleshooting"
+    "Trash is empty." : {
+      "comment" : "Empty trash"
     },
     "Type:" : {
       "localizations" : {
@@ -2458,7 +2789,7 @@
       }
     },
     "Typeface" : {
-      "comment" : "Aa typeface"
+      "comment" : "Typeface label\nTypeface setting"
     },
     "Typography & Appearance" : {
       "comment" : "Aa button tooltip"
@@ -2469,6 +2800,9 @@
     "Unarchive" : {
       "comment" : "Swipe unarchive"
     },
+    "Unfiled Feeds" : {
+      "comment" : "Top-level feeds"
+    },
     "Unknown" : {
       "comment" : "Unknown Value"
     },
@@ -2476,7 +2810,7 @@
       "comment" : "Unread label for accessibility"
     },
     "Unread" : {
-      "comment" : "Swipe unread\nUnread\nUnread system collection"
+      "comment" : "Start page: Unread\nUnread\nUnread system collection"
     },
     "Unread article retention updated." : {
       "comment" : "Unread retention updated"
@@ -2497,7 +2831,7 @@
       "comment" : "Unread count display row"
     },
     "Unread Counts" : {
-      "comment" : "Unread Counts"
+      "comment" : "Unread Counts\nUnread counts setting"
     },
     "Unrecognized account type." : {
       "comment" : "Bad account type"
@@ -2508,8 +2842,17 @@
     "Unstarred" : {
       "comment" : "Accessibility announcement"
     },
+    "Unsubscribe" : {
+      "comment" : "Context: Unsubscribe\nMenu: Unsubscribe\nUnsubscribe"
+    },
+    "Unsubscribe from “%@”?" : {
+      "comment" : "Unsubscribe confirmation"
+    },
     "Untitled" : {
       "comment" : "Feed name"
+    },
+    "UP NEXT" : {
+      "comment" : "Up next article card eyebrow"
     },
     "Update" : {
       "comment" : "Update"
@@ -2533,7 +2876,7 @@
       "comment" : "Updating…"
     },
     "URL" : {
-      "comment" : "Label for a feed URL"
+      "comment" : "Label for a feed URL\nWeb link URL"
     },
     "Use iCloud" : {
       "comment" : "Use iCloud button"
@@ -2556,6 +2899,9 @@
     "Vacuuming may make databases faster." : {
       "comment" : "Vacuum explanation"
     },
+    "View Feeds" : {
+      "comment" : "Context: View Feeds\nMenu: View Feeds"
+    },
     "Waiting for access to %@" : {
       "comment" : "Alert title when adding an OAuth account and waiting for authorization from the user.\nOAuth waiting title"
     },
@@ -2574,7 +2920,7 @@
     "Waiting for access to Inoreader" : {
       "comment" : "Alert title when re-authorizing Inoreader"
     },
-    "We were unable to process the selected file.  Please ensure that it is a properly formatted OPML file." : {
+    "We were unable to process the selected file. Please ensure that it is a properly formatted OPML file." : {
       "comment" : "Import Failed Message"
     },
     "Web" : {
@@ -2609,10 +2955,13 @@
       "comment" : "Aa reading width"
     },
     "Yesterday" : {
-      "comment" : "Time section Yesterday"
+      "comment" : "Timeline Yesterday group"
     },
     "You can enable Read notifications in System Preferences." : {
       "comment" : "Notifications are not enabled."
+    },
+    "You can keep the subscriptions as unfiled feeds or unsubscribe from all feeds in this folder." : {
+      "comment" : "Delete folder options"
     },
     "You must have at least one active account." : {
       "comment" : "Missing active account"

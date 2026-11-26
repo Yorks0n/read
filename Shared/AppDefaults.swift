@@ -305,10 +305,18 @@ enum AppDefaults {
 	static var readerFontSize: Int {
 		get {
 			let value = UserDefaults.standard.integer(forKey: Key.readerFontSize)
+			#if os(iOS)
+			return (14...24).contains(value) ? value : 17
+			#else
 			return (16...22).contains(value) ? value : 18
+			#endif
 		}
 		set {
+			#if os(iOS)
+			let clamped = min(max(newValue, 14), 24)
+			#else
 			let clamped = min(max(newValue, 16), 22)
+			#endif
 			UserDefaults.standard.set(clamped, forKey: Key.readerFontSize)
 			NotificationCenter.default.post(name: .readerTypographyDidChange, object: nil)
 		}
