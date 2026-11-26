@@ -220,10 +220,10 @@ enum TimelineSourceFilter: Int, CaseIterable, Identifiable, Sendable {
 
 	nonisolated enum Layout {
 		static let grid: CGFloat = 4
-		static let sidebarManagementWidth: CGFloat = 216
-		static let sidebarReadingWidth: CGFloat = 196
-		static let sidebarMinWidth: CGFloat = 180
-		static let sidebarMaxWidth: CGFloat = 260
+		static let sidebarManagementWidth: CGFloat = 240
+		static let sidebarReadingWidth: CGFloat = 220
+		static let sidebarMinWidth: CGFloat = 212
+		static let sidebarMaxWidth: CGFloat = 280
 
 		static let listReadingWidth: CGFloat = 310
 		static let listMinWidth: CGFloat = 270

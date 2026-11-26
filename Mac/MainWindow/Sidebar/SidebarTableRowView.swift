@@ -58,7 +58,8 @@ final class SidebarTableRowView: NSTableRowView {
 		super.layout()
 		CATransaction.begin()
 		CATransaction.setDisableActions(true)
-		highlightLayer.frame = bounds.insetBy(dx: 10.0, dy: 0.5)
+		// Include the folder disclosure button positioned at 6pt by SidebarOutlineView.
+		highlightLayer.frame = bounds.insetBy(dx: 4.0, dy: 0.5)
 		CATransaction.commit()
 		updateHighlight(animated: false)
 	}

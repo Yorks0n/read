@@ -24,7 +24,7 @@ for arg in "$@"; do
 	fi
 done
 
-PROJECT_PATH="NetNewsWire.xcodeproj"
+PROJECT_PATH="Rillink.xcodeproj"
 ARCHIVE_DIR="$(pwd)/build/testflight"
 mkdir -p "$ARCHIVE_DIR"
 
@@ -110,14 +110,14 @@ EOF
 
 case "$PLATFORM" in
 	ios)
-		build_and_upload "iOS" "NetNewsWire-iOS" "generic/platform=iOS"
+		build_and_upload "iOS" "Rillink-iOS" "generic/platform=iOS"
 		;;
 	macos)
-		build_and_upload "macOS" "NetNewsWire" "generic/platform=macOS"
+		build_and_upload "macOS" "Rillink" "generic/platform=macOS"
 		;;
 	all)
-		build_and_upload "macOS" "NetNewsWire" "generic/platform=macOS"
-		build_and_upload "iOS" "NetNewsWire-iOS" "generic/platform=iOS"
+		build_and_upload "macOS" "Rillink" "generic/platform=macOS"
+		build_and_upload "iOS" "Rillink-iOS" "generic/platform=iOS"
 		;;
 	*)
 		echo "Usage: $0 [ios|macos|all] [--archive-only]" >&2

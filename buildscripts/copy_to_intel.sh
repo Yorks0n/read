@@ -5,7 +5,7 @@ set -euo pipefail
 # rsync doesn't add the quarantine flag, so the app launches without notarization.
 
 REMOTE_HOST="heinlein.local"
-SOURCE_APP="$HOME/Desktop/NetNewsWire.app"
+SOURCE_APP="$HOME/Desktop/Rillink.app"
 
 if [ ! -d "$SOURCE_APP" ]; then
 	echo "❌ $SOURCE_APP not found. Build app first."
@@ -14,4 +14,4 @@ fi
 
 echo "🚚 Copying to $REMOTE_HOST..."
 rsync -a --delete "$SOURCE_APP" "$REMOTE_HOST:Desktop/"
-echo "✅ Copied to $REMOTE_HOST:Desktop/NetNewsWire.app"
+echo "✅ Copied to $REMOTE_HOST:Desktop/Rillink.app"

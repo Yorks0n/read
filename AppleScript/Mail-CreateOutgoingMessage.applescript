@@ -9,7 +9,7 @@
 -- if not, it looks for html contents, and converts those to plain text using a shell script that invokes textutil
 -- if it can't find either plain text or html, it returns "couldn't find article text"
 to getContentsOrHtml()
-	tell application "NetNewsWire"
+	tell application "Rillink"
 		set textContents to the contents of the current article
 		if textContents is not "" then
 			return textContents
@@ -65,7 +65,7 @@ end getAuthorStub
 -- Here's where the script starts
 
 -- first, get some relevant info out for NetNewsWire
-tell application "NetNewsWire"
+tell application "Rillink"
 	set articleUrl to the url of the current article
 	set articleTitle to the title of the current article
 	set authorNames to name of authors of the current article

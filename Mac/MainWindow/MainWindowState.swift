@@ -12,6 +12,23 @@ final class MainWindowState: NSObject, NSSecureCoding {
 
 	static let supportsSecureCoding = true
 
+	static func decode(from data: Data) throws -> MainWindowState? {
+		let unarchiver = try NSKeyedUnarchiver(forReadingFrom: data)
+		unarchiver.requiresSecureCoding = true
+		unarchiver.decodingFailurePolicy = .setErrorAndReturn
+		// Secure archives created before the module rename contain fully qualified class names.
+		unarchiver.setClass(MainWindowState.self, forClassName: "NetNewsWire.MainWindowState")
+		unarchiver.setClass(SidebarWindowState.self, forClassName: "NetNewsWire.SidebarWindowState")
+		unarchiver.setClass(TimelineWindowState.self, forClassName: "NetNewsWire.TimelineWindowState")
+		unarchiver.setClass(DetailWindowState.self, forClassName: "NetNewsWire.DetailWindowState")
+		let state = unarchiver.decodeObject(of: MainWindowState.self, forKey: NSKeyedArchiveRootObjectKey)
+		unarchiver.finishDecoding()
+		if let error = unarchiver.error {
+			throw error
+		}
+		return state
+	}
+
 	let isFullScreen: Bool
 	let splitViewWidths: [Int]
 	// Timeline height in column layout. Zero when never saved.

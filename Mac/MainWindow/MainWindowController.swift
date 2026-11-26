@@ -51,7 +51,6 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 	private static let detailViewMinimumHeight: CGFloat = 200
 	private static let timelineMinimumWidth: CGFloat = 270
 	private static let timelineMinimumHeight: CGFloat = 120
-	private static let sidebarMinimumWidth: CGFloat = 180
 	// Traffic lights + toggle sidebar button + macOS title/subtitle reservation + margins.
 	private static let collapsedSidebarToolbarBaseWidth: CGFloat = 248
 	private static let toolbarItemApproximateWidth: CGFloat = 44
@@ -133,7 +132,7 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 			self?.toggleSidebarPane(self)
 		}
 		sidebarViewController.view.translatesAutoresizingMaskIntoConstraints = false
-		sidebarViewController.view.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.sidebarMinimumWidth).isActive = true
+		sidebarViewController.view.widthAnchor.constraint(greaterThanOrEqualToConstant: DesignTokens.Layout.sidebarMinWidth).isActive = true
 		self.sidebarViewController = sidebarViewController
 
 		let timelineContainerViewController = TimelineContainerViewController()
@@ -215,7 +214,7 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 
 	func restoreStateFromUserDefaults() {
 		if let data = AppDefaults.secureWindowState,
-		   let state = try? NSKeyedUnarchiver.unarchivedObject(ofClass: MainWindowState.self, from: data) {
+		   let state = try? MainWindowState.decode(from: data) {
 			Self.logger.debug("MainWindowController: restoring state from UserDefaults: \(state)")
 			window?.setFrameUsingName(windowAutosaveName, force: true)
 			restoreState(from: state)
@@ -1495,6 +1494,7 @@ private extension MainWindowController {
 
 		let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
 		sidebarItem.holdingPriority = NSLayoutConstraint.Priority(Self.sidebarHoldingPriority)
+		sidebarItem.minimumThickness = DesignTokens.Layout.sidebarMinWidth
 
 		let contentItem = NSSplitViewItem(viewController: contentSplitViewController)
 		if #available(macOS 26.0, *) {
@@ -1998,24 +1998,24 @@ private extension MainWindowController {
 			guard widths.count == 3 else {
 				return
 			}
-			let sidebarWidth = CGFloat(widths[0])
 			let timelineWidth = CGFloat(widths[1])
 			// The sidebar is positioned expanded here and collapsed by the caller afterward. A zero sidebar width
 			// comes from state saved before the collapsed width was kept (7.1.x) — keep the default width.
-			if sidebarWidth > 0 {
+			if widths[0] > 0 {
+				let sidebarWidth = min(max(CGFloat(widths[0]), DesignTokens.Layout.sidebarMinWidth), DesignTokens.Layout.sidebarMaxWidth)
 				splitView.setPosition(sidebarWidth, ofDividerAt: 0)
 			}
 			// Only position the second divider when the reader pane is active (3-pane Reading mode).
 			// In 2-pane Management mode, moving divider 1 would uncollapse the detail pane out of sync with `layoutMode`.
 			if timelineWidth > 0 && layoutMode == .reading {
-				let secondDividerPosition = sidebarWidth > 0 ? sidebarWidth + splitView.dividerThickness + timelineWidth : timelineWidth
+				let sidebarWidth = splitView.arrangedSubviews[0].frame.width
+				let secondDividerPosition = sidebarWidth + splitView.dividerThickness + timelineWidth
 				splitView.setPosition(secondDividerPosition, ofDividerAt: 1)
 			}
 
 		case .column:
-			if widths.count == 3 && widths[0] > 0 {
-				splitView.setPosition(CGFloat(widths[0]), ofDividerAt: 0)
-			}
+			let sidebarWidth = widths.count == 3 && widths[0] > 0 ? CGFloat(widths[0]) : DesignTokens.Layout.sidebarReadingWidth
+			splitView.setPosition(max(sidebarWidth, DesignTokens.Layout.sidebarMinWidth), ofDividerAt: 0)
 			guard let contentSplitView = contentSplitViewController?.splitView else {
 				return
 			}

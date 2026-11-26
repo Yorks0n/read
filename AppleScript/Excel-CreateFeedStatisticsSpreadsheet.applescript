@@ -33,7 +33,7 @@ end tell
 -- then, we send off the information to Excel
 
 set totalFeeds to 0
-tell application "NetNewsWire"
+tell application "Rillink"
 	set allActiveAccounts to every account where active is true
 	repeat with nthAccount in allActiveAccounts
 		set userFeeds to allFeeds of nthAccount

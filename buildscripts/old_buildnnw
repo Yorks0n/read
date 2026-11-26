@@ -4,7 +4,7 @@ import subprocess
 import shutil
 import re
 
-buildProductName = "NetNewsWire"
+buildProductName = "Rillink"
 buildProductBundleName = "%s.app" % (buildProductName,)
 
 # WARNING: This will be deleted and replaced during build. It must
@@ -19,7 +19,7 @@ os.mkdir(buildDir)
 
 # Perform the build
 print("Building...")
-subprocess.call(["xcodebuild", "-workspace", "NetNewsWire.xcworkspace", "-scheme", "NetNewsWire", "-derivedDataPath", buildDir, "-configuration", "Release"])
+subprocess.call(["xcodebuild", "-project", "Rillink.xcodeproj", "-scheme", "Rillink", "-derivedDataPath", buildDir, "-configuration", "Release"])
 
 # Obtain the version from the built product
 currentVersionBuiltAppPath = os.path.join(buildDir, "Build", "Products", "Release", buildProductBundleName)
@@ -34,7 +34,7 @@ appVersion = matches.group(1)
 # Remove previous build artifacts 
 outputDir = os.path.expanduser("~")
 currentVersionStagedAppPath = os.path.join(outputDir, buildProductBundleName)
-currentVersionZipName = "NetNewsWire%s.zip" % appVersion
+currentVersionZipName = "Rillink%s.zip" % appVersion
 currentVersionZipPath = os.path.join(outputDir, currentVersionZipName)
 if os.path.exists(currentVersionZipPath):
     print("Removing previous app at %s" % currentVersionZipPath)
@@ -54,7 +54,7 @@ currentVersionArchivePath = os.path.join(archiveDir, currentVersionZipName)
 print("Copying archive to to \"%s\"" % currentVersionArchivePath)
 subprocess.call(["ditto", currentVersionZipPath, currentVersionArchivePath])
 
-latestVersionZipName = "NetNewsWire-latest.zip"
+latestVersionZipName = "Rillink-latest.zip"
 latestVersionZipPath = os.path.join(outputDir, latestVersionZipName)
 print("Copying archive to to \"%s\"" % latestVersionZipPath)
 subprocess.call(["cp", currentVersionZipPath, latestVersionZipPath])

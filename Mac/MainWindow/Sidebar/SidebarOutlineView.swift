@@ -24,8 +24,7 @@ final class SidebarOutlineView: NSOutlineView {
 			return frame
 		}
 
-		// Group headers (`RILLINK`, `SUBSCRIPTIONS`) and top-level smart feeds align cleanly to 20pt left/right rail
-		// (10pt outer margin + 10pt inner pill padding, matching the web prototype `.sidebar-scroll` + `.nav-item`).
+		// Group headers (`RILLINK`, `SUBSCRIPTIONS`) and top-level smart feeds align to the 20pt left/right rail.
 		if node.isGroupItem || node.representedObject is PseudoFeed {
 			frame.origin.x = horizontalPad
 			frame.size.width = max(0, bounds.width - horizontalPad * 2.0)

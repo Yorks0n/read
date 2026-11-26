@@ -1,0 +1,9 @@
+#include "./common/Rillink_codesigning_common.xcconfig"
+#include "./common/Rillink_macapp_target_common.xcconfig"
+
+CODE_SIGN_ENTITLEMENTS = Mac/Resources/Rillink$(DEVELOPER_ENTITLEMENTS).entitlements
+PRODUCT_BUNDLE_IDENTIFIER = $(ORGANIZATION_IDENTIFIER).Rillink$(BUNDLE_ID_SUFFIX)
+PRODUCT_NAME = Rillink
+PRODUCT_MODULE_NAME = Rillink
+INFOPLIST_KEY_CFBundleDisplayName = Rillink
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.news

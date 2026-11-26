@@ -1,0 +1,4 @@
+#include "./common/Rillink_iOSextension_common.xcconfig"
+CODE_SIGN_ENTITLEMENTS = iOS/ShareExtension/Rillink_iOS_ShareExtension.entitlements
+INFOPLIST_FILE = iOS/ShareExtension/Info.plist
+PRODUCT_BUNDLE_IDENTIFIER = $(ORGANIZATION_IDENTIFIER).Rillink$(BUNDLE_ID_SUFFIX).iOSShareExtension

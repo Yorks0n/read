@@ -294,7 +294,7 @@ private extension MagicPlusOverlayView {
 			toastLabel.trailingAnchor.constraint(equalTo: toastCard.contentContainer.trailingAnchor, constant: -14)
 		])
 
-		rebuildMenuItems(for: .general)
+		NotificationCenter.default.addObserver(self, selector: #selector(newsletterConfigurationDidSync(_:)), name: .newsletterConfigurationDidSync, object: nil)
 		applyColors()
 	}
 
@@ -358,12 +358,15 @@ private extension MagicPlusOverlayView {
 			}
 		)
 
-		let ordered: [ItemSpec]
+		var ordered: [ItemSpec]
 		switch context {
 		case .subscriptions:
-			ordered = [addSub, saveLink, newFolder, newsletter]
+			ordered = [addSub, saveLink, newFolder]
 		case .inbox, .general:
-			ordered = [saveLink, addSub, newFolder, newsletter]
+			ordered = [saveLink, addSub, newFolder]
+		}
+		if !NewsletterSyncManager.shared.hasConfiguredMailbox {
+			ordered.append(newsletter)
 		}
 
 		for spec in ordered {
@@ -383,6 +386,12 @@ private extension MagicPlusOverlayView {
 				row.widthAnchor.constraint(equalToConstant: 246),
 				row.heightAnchor.constraint(equalToConstant: 48)
 			])
+		}
+	}
+
+	@objc func newsletterConfigurationDidSync(_ notification: Notification) {
+		if isMenuOpen {
+			rebuildMenuItems(for: contextProvider?() ?? .general)
 		}
 	}
 

@@ -51,7 +51,7 @@ DEVELOPER_ENTITLEMENTS = -dev
 PROVISIONING_PROFILE_SPECIFIER =
 ```
 
-Then open `NetNewsWire.xcodeproj` in Xcode and build the macOS or iOS scheme.
+Then open `Rillink.xcodeproj` in Xcode and build the macOS or iOS scheme.
 
 *(Note: Internal Xcode target names, bundle identifier templates, and Swift module names are retained for compatibility with local databases, CloudKit containers, and extensions.)*
 

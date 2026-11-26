@@ -35,7 +35,7 @@ set safariWindow to missing value
 -- for each feed, we find all the starred articles
 -- for each one of those, open a new tab in Safari
 
-tell application "NetNewsWire"
+tell application "Rillink"
 	set allAccounts to every account
 	repeat with nthAccount in allAccounts
 		set userFeeds to allFeeds of nthAccount

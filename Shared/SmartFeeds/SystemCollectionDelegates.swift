@@ -166,7 +166,7 @@ import Images
 		#if os(macOS)
 		Assets.Images.trashFeed
 		#else
-		Assets.Images.trash
+		IconImage(Assets.Images.trash, isSymbol: true, isBackgroundSuppressed: true)
 		#endif
 	}
 

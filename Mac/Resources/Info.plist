@@ -73,7 +73,7 @@
 		<string>ReadArticle</string>
 	</array>
 	<key>OSAScriptingDefinition</key>
-	<string>NetNewsWire.sdef</string>
+	<string>Rillink.sdef</string>
 	<key>OrganizationIdentifier</key>
 	<string>$(ORGANIZATION_IDENTIFIER)</string>
 	<key>UserAgent</key>

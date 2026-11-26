@@ -49,6 +49,11 @@ extension Notification.Name {
 
 	// MARK: - Configuration & Credentials
 
+	var hasConfiguredMailbox: Bool {
+		let config = self.config
+		return config.isEnabled && config.port != 0 && retrieveAppPassword(for: config) != nil
+	}
+
 	var config: IMAPNewsletterConfig {
 		get {
 			if let data = UserDefaults.standard.data(forKey: Self.configDefaultsKey),
@@ -100,7 +105,6 @@ extension Notification.Name {
 			|| previousConfig.recipientFilter != sanitizedConfig.recipientFilter
 			|| sanitizedConfig.initialSyncDays > previousConfig.initialSyncDays
 
-		self.config = sanitizedConfig
 		if let appPassword {
 			let cleanedPassword = IMAPInputSanitizer.sanitizeAppPassword(appPassword)
 			if !cleanedPassword.isEmpty, !sanitizedConfig.username.isEmpty, !sanitizedConfig.host.isEmpty {
@@ -108,6 +112,7 @@ extension Notification.Name {
 				try CredentialsManager.storeCredentials(credentials, server: sanitizedConfig.host, synchronizable: true)
 			}
 		}
+		self.config = sanitizedConfig
 
 		if sourceChanged {
 			resetSyncCursor(clearDismissedIDs: false)

@@ -90,7 +90,7 @@ extension AppDelegate: AppDelegateAppleEvents {
     }
 }
 
-final class NetNewsWireCreateElementCommand: NSCreateCommand {
+final class RillinkCreateElementCommand: NSCreateCommand {
 	// AppleScript commands always execute on the main thread, so using assumeIsolated is safe
 	// even though NSCreateCommand doesn't have concurrency annotations
 	nonisolated override func performDefaultImplementation() -> Any? {
@@ -118,7 +118,7 @@ final class NetNewsWireCreateElementCommand: NSCreateCommand {
     is ambiguity about whether specifiers are lists or single objects, the code switches
     based on which it is.
 */
-final class NetNewsWireDeleteCommand: NSDeleteCommand {
+final class RillinkDeleteCommand: NSDeleteCommand {
 
     /*
         delete(objectToDelete:, from container:)
@@ -177,7 +177,7 @@ final class NetNewsWireDeleteCommand: NSDeleteCommand {
     }
 }
 
-final class NetNewsWireExistsCommand: NSExistsCommand {
+final class RillinkExistsCommand: NSExistsCommand {
 
     // cocoa default behavior doesn't work here, because of cases where we define an object's property
     // to be another object type.  e.g., 'permalink of the current article' parses as

@@ -1,19 +1,19 @@
 #!/bin/bash
 set -euo pipefail
 
-# Archives NetNewsWire for Mac, exports it signed with Developer ID (not notarized), and copies it to the Desktop.
+# Archives Rillink for Mac, exports it signed with Developer ID (not notarized), and copies it to the Desktop.
 # For testing on other Macs: copy via rsync/scp so the app isn't quarantined.
 # Note: depends on xcbeautify: <https://github.com/cpisciotta/xcbeautify>
 
-PROJECT_PATH="NetNewsWire.xcodeproj"
-SCHEME_MAC="NetNewsWire"
-APP_NAME="NetNewsWire.app"
+PROJECT_PATH="Rillink.xcodeproj"
+SCHEME_MAC="Rillink"
+APP_NAME="Rillink.app"
 DESTINATION_APP="$HOME/Desktop/$APP_NAME"
 
 WORK_DIRECTORY="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIRECTORY"' EXIT
 
-ARCHIVE_PATH="$WORK_DIRECTORY/NetNewsWire.xcarchive"
+ARCHIVE_PATH="$WORK_DIRECTORY/Rillink.xcarchive"
 EXPORT_PATH="$WORK_DIRECTORY/Export"
 EXPORT_OPTIONS_PATH="$WORK_DIRECTORY/ExportOptions.plist"
 

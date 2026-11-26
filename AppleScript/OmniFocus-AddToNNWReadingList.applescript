@@ -6,7 +6,7 @@
 -- Ideally, the name of the task will be the name of the article, but some articles don't have names
 -- so if there is not name for the article, just use a default string "A NetNewsWireArticle without a title"
 to getTitleOrSomething()
-	tell application "NetNewsWire"
+	tell application "Rillink"
 		set myTitle to the title of the current article
 		if (myTitle is "") then
 			set myTitle to "A NetNewsWireArticle without a title"
@@ -18,7 +18,7 @@ end getTitleOrSomething
 -- Here's where the script starts
 
 -- first get the url and the title of the current article
-tell application "NetNewsWire"
+tell application "Rillink"
 	set myUrl to the url of the current article
 	set myTitle to my getTitleOrSomething()
 end tell
