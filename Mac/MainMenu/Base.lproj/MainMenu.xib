@@ -512,7 +512,7 @@
                                     <action selector="toggleRead:" target="-1" id="jLQ-ZF-xye"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Mark All as Read" keyEquivalent="k" id="HdN-Ks-cwh">
+                            <menuItem title="Mark All as Read" id="HdN-Ks-cwh">
                                 <connections>
                                     <action selector="markAllAsRead:" target="-1" id="154-2D-ONk"/>
                                 </connections>

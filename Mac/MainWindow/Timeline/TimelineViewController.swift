@@ -15,6 +15,7 @@ import Images
 import RSWeb
 
 @MainActor protocol TimelineDelegate: AnyObject {
+	func timelineArticlesDidChange(_: TimelineViewController)
 	func timelineSelectionDidChange(_: TimelineViewController, selectedArticles: [Article]?)
 	func timelineRequestedFeedSelection(_: TimelineViewController, feed: Feed)
 	func timelineInvalidatedRestorationState(_: TimelineViewController)
@@ -146,6 +147,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		didSet {
 			if sourceFilter != oldValue {
 				rebuildDisplayRowsAndReload(animated: true)
+				delegate?.timelineArticlesDidChange(self)
 			}
 		}
 	}
@@ -225,7 +227,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			isReplacingFeedSelection = false
 			let oldDisplayRows = displayRows
 			rebuildDisplayRowsOnly()
-			if !shouldReplaceWholeFeed, applyAnimatedDisplayRowDiffIfEligible(from: oldDisplayRows, to: displayRows) {
+			if !shouldReplaceWholeFeed, !isRevealingReadArticles, applyAnimatedDisplayRowDiffIfEligible(from: oldDisplayRows, to: displayRows) {
 				// Applied incremental row updates smoothly.
 			} else {
 				tableView.reloadData()
@@ -248,6 +250,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	private var fetchSerialNumber = 0
 	private var isReplacingFeedSelection = true
+	private var isRevealingReadArticles = false
 	private let fetchRequestQueue = FetchRequestQueue()
 	private var exceptionArticleFetcher: ArticleFetcher?
 	private var articleRowMap = [String: [Int]]() // articleID: rowIndex
@@ -480,15 +483,19 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	// MARK: - API
 
-	func markAllAsRead(completion: (() -> Void)? = nil) {
-		guard let undoManager = undoManager, let markReadCommand = MarkStatusCommand(initialArticles: articles, markingRead: true, undoManager: undoManager, completion: completion) else {
+	func markAllAsRead(displayedArticlesOnly: Bool = false, completion: (() -> Void)? = nil) {
+		let articlesToMark = displayedArticlesOnly ? filteredArticles : articles
+		guard let undoManager = undoManager, let markReadCommand = MarkStatusCommand(initialArticles: articlesToMark, markingRead: true, undoManager: undoManager, completion: completion) else {
 			completion?()
 			return
 		}
 		runCommand(markReadCommand)
 	}
 
-	func canMarkAllAsRead() -> Bool {
+	func canMarkAllAsRead(displayedArticlesOnly: Bool = false) -> Bool {
+		if displayedArticlesOnly && sourceFilter != .all {
+			return displayRows.contains { $0.article?.status.read == false }
+		}
 		return articles.canMarkAllAsRead()
 	}
 
@@ -521,7 +528,11 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			noteSidebarItemHidesReadArticles(sidebarItemID)
 		}
 		delegate?.timelineInvalidatedRestorationState(self)
-		fetchAndReplacePreservingSelection()
+		if filter && layout == .standard {
+			revealReadArticles()
+		} else {
+			fetchAndReplacePreservingSelection()
+		}
 	}
 
 	// MARK: State Restoration
@@ -1936,12 +1947,50 @@ private extension TimelineViewController {
 		return true
 	}
 
-	func fetchAndReplacePreservingSelection() {
+	func fetchAndReplacePreservingSelection(scrollToSelection: Bool = true) {
 		if let article = oneSelectedArticle, let account = article.account {
 			exceptionArticleFetcher = SingleArticleFetcher(account: account, articleID: article.articleID)
 		}
-		performBlockAndRestoreSelection {
+		performBlockAndRestoreSelection(scrollToSelection: scrollToSelection) {
 			fetchAndReplaceArticlesSync()
+		}
+	}
+
+	func revealReadArticles() {
+		let shouldAnimate = view.window != nil && !Motion.reduceMotion
+		let previousArticles = shouldAnimate ? Set(articles.map(ArticleIdentityKey.init)) : []
+		let scrollView = tableView.enclosingScrollView
+		let clipView = scrollView?.contentView
+		let selectedRow = tableView.selectedRow
+		let selectedRect = selectedRow >= 0 ? tableView.rect(ofRow: selectedRow) : .zero
+		let selectedOffset = clipView.flatMap { clip in
+			clip.bounds.intersects(selectedRect) ? selectedRect.minY - clip.bounds.minY : nil
+		}
+
+		isRevealingReadArticles = true
+		fetchAndReplacePreservingSelection(scrollToSelection: selectedOffset == nil)
+		isRevealingReadArticles = false
+
+		if let selectedOffset, let scrollView, let clipView, tableView.selectedRow >= 0 {
+			tableView.layoutSubtreeIfNeeded()
+			let targetY = tableView.rect(ofRow: tableView.selectedRow).minY - selectedOffset
+			clipView.scroll(to: NSPoint(x: clipView.bounds.minX, y: targetY))
+			scrollView.reflectScrolledClipView(clipView)
+		}
+
+		guard shouldAnimate else {
+			return
+		}
+		let visibleRows = tableView.rows(in: tableView.visibleRect)
+		guard visibleRows.length > 0 else {
+			return
+		}
+		for row in visibleRows.location..<NSMaxRange(visibleRows) {
+			guard let article = article(atTableRow: row), !previousArticles.contains(ArticleIdentityKey(article)),
+				  let rowView = tableView.rowView(atRow: row, makeIfNecessary: true) as? TimelineTableRowView else {
+				continue
+			}
+			rowView.animateReveal()
 		}
 	}
 
@@ -2030,6 +2079,7 @@ private extension TimelineViewController {
 			}
 		}
 		unreadCount = count
+		delegate?.timelineArticlesDidChange(self)
 	}
 
 	func layoutDidChange() {
@@ -2104,17 +2154,17 @@ private extension TimelineViewController {
 		return selectedArticles.articleIDs()
 	}
 
-	func restoreSelection(_ articleIDs: [String]) {
+	func restoreSelection(_ articleIDs: [String], scrollToSelection: Bool = true) {
 		selectArticles(articleIDs)
-		if tableView.selectedRow != -1 {
+		if scrollToSelection, tableView.selectedRow != -1 {
 			tableView.scrollRowToVisible(tableView.selectedRow)
 		}
 	}
 
-	func performBlockAndRestoreSelection(_ block: (() -> Void)) {
+	func performBlockAndRestoreSelection(scrollToSelection: Bool = true, _ block: (() -> Void)) {
 		let savedSelection = selectedArticleIDs()
 		block()
-		restoreSelection(savedSelection)
+		restoreSelection(savedSelection, scrollToSelection: scrollToSelection)
 	}
 
 	func rows(for articleID: String) -> [Int]? {

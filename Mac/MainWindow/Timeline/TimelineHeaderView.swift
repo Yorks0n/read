@@ -3,7 +3,7 @@
 //  NetNewsWire
 //
 //  Rillink V1.0 inline article list top bar + header (Section 4.1):
-//  - Top 44pt integrated titlebar row: Expand Sidebar (when collapsed) on left; Quick Find, Unread Filter, Density on right
+//  - Top titlebar row: Expand Sidebar on left; Mark All as Read, Quick Find, Unread Filter, Density on right
 //  - Below top bar: Title row (30pt Bold + semantic icon in Management -> 18pt Bold compact in Reading) + quiet Sort dropdown
 //  - Contextual info strictly for Archive (disk usage) and Trash (retention + Empty Trash)
 //  - Source filter pills (Plan A optical outset, neutral surfaceSelection active pill) for Unread / All Articles / Archive
@@ -16,6 +16,7 @@ final class TimelineHeaderView: NSView {
 
 	var onToggleSidebarClicked: (() -> Void)?
 	var onSearchClicked: (() -> Void)?
+	var onMarkAllAsRead: (() -> Void)?
 	var onToggleUnreadFilter: (() -> Void)?
 	var onSelectDensity: ((TimelineDensity) -> Void)?
 	var onSelectSourceFilter: ((TimelineSourceFilter) -> Void)?
@@ -29,6 +30,7 @@ final class TimelineHeaderView: NSView {
 	private let topUtilityBar = TimelineDraggableTopBarView()
 	private let expandSidebarButton = TimelineHeaderHoverButton()
 	private let topControlsStack = NSStackView()
+	private let markAllAsReadButton = TimelineHeaderHoverButton()
 	private let searchButton = TimelineHeaderHoverButton()
 	private let unreadFilterButton = TimelineHeaderHoverButton()
 	private let densityButton = TimelineHeaderHoverButton()
@@ -163,6 +165,12 @@ final class TimelineHeaderView: NSView {
 		isSidebarCollapsed = collapsed
 		expandSidebarButton.isHidden = !collapsed
 	}
+
+	var quickFindButton: NSButton { searchButton }
+
+	func setCanMarkAllAsRead(_ canMark: Bool) {
+		markAllAsReadButton.isEnabled = canMark
+	}
 }
 
 // MARK: - Private Setup & Layout
@@ -191,10 +199,15 @@ private extension TimelineHeaderView {
 		topControlsStack.spacing = 4
 		topUtilityBar.addSubview(topControlsStack)
 
+		let markAllAsReadTitle = NSLocalizedString("Mark All as Read", comment: "Command")
+		configureIconButton(markAllAsReadButton, symbol: "checkmark.circle", tooltip: markAllAsReadTitle, action: #selector(markAllAsReadClicked(_:)))
+		markAllAsReadButton.setAccessibilityLabel(markAllAsReadTitle)
+		markAllAsReadButton.isEnabled = false
 		configureIconButton(searchButton, symbol: "magnifyingglass", tooltip: NSLocalizedString("Quick Find (⌘K)", comment: "Quick Find tooltip"), action: #selector(searchClicked(_:)))
 		configureIconButton(unreadFilterButton, symbol: "line.3.horizontal.decrease.circle", tooltip: NSLocalizedString("Filter Unread (U)", comment: "Unread filter tooltip"), action: #selector(unreadFilterClicked(_:)))
 		configureIconButton(densityButton, symbol: "text.alignleft", tooltip: NSLocalizedString("Display Density", comment: "Density tooltip"), action: #selector(densityClicked(_:)))
 
+		topControlsStack.addArrangedSubview(markAllAsReadButton)
 		topControlsStack.addArrangedSubview(searchButton)
 		topControlsStack.addArrangedSubview(unreadFilterButton)
 		topControlsStack.addArrangedSubview(densityButton)
@@ -225,6 +238,8 @@ private extension TimelineHeaderView {
 			topControlsStack.trailingAnchor.constraint(equalTo: topUtilityBar.trailingAnchor, constant: -16),
 			topControlsStack.centerYAnchor.constraint(equalTo: topUtilityBar.centerYAnchor),
 
+			markAllAsReadButton.widthAnchor.constraint(equalToConstant: 26),
+			markAllAsReadButton.heightAnchor.constraint(equalToConstant: 26),
 			searchButton.widthAnchor.constraint(equalToConstant: 26),
 			searchButton.heightAnchor.constraint(equalToConstant: 26),
 			unreadFilterButton.widthAnchor.constraint(equalToConstant: 26),
@@ -462,12 +477,14 @@ private extension TimelineHeaderView {
 		titleLabel.textColor = DesignTokens.Colors.textPrimary
 		contextLabel.textColor = DesignTokens.Colors.textMetadata
 		expandSidebarButton.contentTintColor = DesignTokens.Colors.textSecondary
+		markAllAsReadButton.contentTintColor = DesignTokens.Colors.textSecondary
 		searchButton.contentTintColor = DesignTokens.Colors.textSecondary
 		densityButton.contentTintColor = DesignTokens.Colors.textSecondary
 
 		sortButton.layer?.cornerRadius = 7.0
 		sortButton.refreshFill()
 		expandSidebarButton.refreshFill()
+		markAllAsReadButton.refreshFill()
 		searchButton.refreshFill()
 		densityButton.refreshFill()
 
@@ -545,6 +562,10 @@ private extension TimelineHeaderView {
 		onSearchClicked?()
 	}
 
+	@objc func markAllAsReadClicked(_ sender: Any?) {
+		onMarkAllAsRead?()
+	}
+
 	@objc func unreadFilterClicked(_ sender: Any?) {
 		onToggleUnreadFilter?()
 	}
@@ -610,6 +631,15 @@ private final class TimelineHeaderHoverButton: NSButton {
 
 	var onHoverOrOpenChanged: ((Bool) -> Void)?
 
+	override var isEnabled: Bool {
+		didSet {
+			if isEnabled != oldValue {
+				updateHoverFill()
+				window?.invalidateCursorRects(for: self)
+			}
+		}
+	}
+
 	var isActiveState = false {
 		didSet {
 			updateHoverFill()
@@ -671,7 +701,9 @@ private final class TimelineHeaderHoverButton: NSButton {
 	}
 
 	override func resetCursorRects() {
-		addCursorRect(bounds, cursor: .pointingHand)
+		if isEnabled {
+			addCursorRect(bounds, cursor: .pointingHand)
+		}
 	}
 
 	override func mouseEntered(with event: NSEvent) {
@@ -689,7 +721,7 @@ private final class TimelineHeaderHoverButton: NSButton {
 			let color: CGColor
 			if isActiveState {
 				color = DesignTokens.Colors.accentActionSoft.cgColor
-			} else if isHighlightedVisual {
+			} else if isEnabled && isHighlightedVisual {
 				color = DesignTokens.Colors.surfaceHover.cgColor
 			} else {
 				color = NSColor.clear.cgColor

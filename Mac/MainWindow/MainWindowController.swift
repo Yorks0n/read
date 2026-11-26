@@ -713,7 +713,7 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 		guard let window else {
 			return
 		}
-		quickFindWindowController.present(relativeTo: window)
+		quickFindWindowController.toggle(relativeTo: window, searchButton: timelineContainerViewController?.quickFindButton)
 	}
 
 	@IBAction func showInReaderFind(_ sender: Any?) {
@@ -1800,6 +1800,16 @@ private extension MainWindowController {
 		let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
 		let eventWindow = event.window ?? NSApp.keyWindow
 		let isEscape = flags.isEmpty && event.keyCode == 53
+		let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+		let isQuickFindShortcut = flags == [.command] && chars == "k"
+
+		if eventWindow === quickFindWindowController.window {
+			if isEscape || isQuickFindShortcut {
+				quickFindWindowController.dismiss()
+				return true
+			}
+			return false
+		}
 
 		guard eventWindow === window else {
 			if isEscape, let eventWindow {
@@ -1810,14 +1820,15 @@ private extension MainWindowController {
 		if isEscape {
 			return handleEscape(isRepeat: event.isARepeat)
 		}
-		let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+		if isQuickFindShortcut {
+			if !event.isARepeat {
+				showQuickFind(self)
+			}
+			return true
+		}
 
 		// Allow normal typing when focused in a text field / editor.
 		if window.firstResponder is NSTextView {
-			if flags == [.command] && chars == "k" {
-				showQuickFind(self)
-				return true
-			}
 			return false
 		}
 
@@ -1830,7 +1841,6 @@ private extension MainWindowController {
 			case "4": gotoAllArticles(self); return true
 			case "5": gotoStarred(self); return true
 			case "6": gotoTrash(self); return true
-			case "k": showQuickFind(self); return true
 			case "n": toggleMagicPlus(self); return true
 			case "f": showInReaderFind(self); return true
 			case "\\": toggleSidebarPane(self); return true

@@ -44,7 +44,7 @@ import Articles
 	}
 }
 
-@MainActor final class QuickFindWindowController: NSWindowController, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+@MainActor final class QuickFindWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
 
 	var onSelectResult: ((QuickFindResult) -> Void)?
 
@@ -52,6 +52,7 @@ import Articles
 	private let tableView = NSTableView()
 	private var results = [QuickFindResult]()
 	private var searchTask: Task<Void, Never>?
+	private var mouseEventMonitor: Any?
 
 	init() {
 		let panel = NSPanel(
@@ -67,18 +68,23 @@ import Articles
 		panel.isOpaque = false
 		panel.hasShadow = true
 		panel.level = .floating
+		panel.acceptsMouseMovedEvents = true
 
 		super.init(window: panel)
+		panel.delegate = self
 		setupUI(in: panel)
-		updateResults(for: "")
 	}
 
 	required init?(coder: NSCoder) {
 		fatalError("init(coder:) has not been implemented")
 	}
 
-	func present(relativeTo parentWindow: NSWindow) {
+	func toggle(relativeTo parentWindow: NSWindow, searchButton: NSButton?) {
 		guard let panel = window else {
+			return
+		}
+		if panel.parent != nil {
+			dismiss()
 			return
 		}
 		searchField.stringValue = ""
@@ -92,15 +98,46 @@ import Articles
 		parentWindow.addChildWindow(panel, ordered: .above)
 		panel.makeKeyAndOrderFront(nil)
 		panel.makeFirstResponder(searchField)
+		mouseEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self, weak panel, weak searchButton] event in
+			guard let self, let panel else {
+				return event
+			}
+			if event.window === panel {
+				if event.type == .mouseMoved {
+					self.selectHoveredResult(at: event.locationInWindow)
+				}
+				return event
+			}
+			guard event.type != .mouseMoved else {
+				return event
+			}
+			self.dismiss()
+			// A click on the search button closes the panel through this monitor.
+			if event.type == .leftMouseDown, let searchButton, !searchButton.isHiddenOrHasHiddenAncestor,
+			   let window = event.window, searchButton.window === window,
+			   searchButton.bounds.contains(searchButton.convert(event.locationInWindow, from: nil)) {
+				return nil
+			}
+			return event
+		}
 	}
 
 	func dismiss() {
+		if let mouseEventMonitor {
+			NSEvent.removeMonitor(mouseEventMonitor)
+			self.mouseEventMonitor = nil
+		}
 		searchTask?.cancel()
-		guard let panel = window else {
+		searchTask = nil
+		guard let panel = window, let parentWindow = panel.parent else {
 			return
 		}
-		panel.parent?.removeChildWindow(panel)
+		parentWindow.removeChildWindow(panel)
 		panel.orderOut(nil)
+	}
+
+	func windowDidResignKey(_ notification: Notification) {
+		dismiss()
 	}
 
 	// MARK: - NSTextFieldDelegate
@@ -170,8 +207,19 @@ import Articles
 		38
 	}
 
-	@objc private func tableDoubleClicked(_ sender: Any?) {
+	@objc private func tableClicked(_ sender: Any?) {
 		confirmSelection()
+	}
+
+	private func selectHoveredResult(at windowPoint: NSPoint) {
+		let point = tableView.convert(windowPoint, from: nil)
+		guard tableView.visibleRect.contains(point) else {
+			return
+		}
+		let row = tableView.row(at: point)
+		if row >= 0, row != tableView.selectedRow {
+			tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+		}
 	}
 
 	private func confirmSelection() {
@@ -236,7 +284,7 @@ private extension QuickFindWindowController {
 		tableView.dataSource = self
 		tableView.delegate = self
 		tableView.target = self
-		tableView.action = #selector(tableDoubleClicked(_:))
+		tableView.action = #selector(tableClicked(_:))
 		scrollView.documentView = tableView
 
 		NSLayoutConstraint.activate([
@@ -360,10 +408,12 @@ private extension QuickFindWindowController {
 				.prefix(16)
 				.map { QuickFindResult.article($0) }
 
+			let selectedRow = self.tableView.selectedRow
 			self.results = baseMatches + sorted
 			self.tableView.reloadData()
 			if !self.results.isEmpty {
-				self.tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+				let row = (0..<baseMatches.count).contains(selectedRow) ? selectedRow : 0
+				self.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
 			}
 		}
 	}

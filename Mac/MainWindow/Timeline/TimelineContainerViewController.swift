@@ -31,6 +31,7 @@ final class TimelineContainerViewController: NSViewController {
 
 	private let backgroundSurfaceView = DynamicSurfaceView(color: DesignTokens.Colors.surfaceCanvas)
 	private let headerView = TimelineHeaderView()
+	private var isMarkingAllAsRead = false
 	private var containerViewTopToRillinkHeaderConstraint: NSLayoutConstraint?
 	private lazy var containerViewTopToViewConstraint = containerView.topAnchor.constraint(equalTo: view.topAnchor)
 
@@ -226,6 +227,8 @@ final class TimelineContainerViewController: NSViewController {
 		headerView.setSidebarCollapsed(collapsed)
 	}
 
+	var quickFindButton: NSButton { headerView.quickFindButton }
+
 	// MARK: State Restoration
 
 	func restoreState(from state: TimelineWindowState?) {
@@ -251,6 +254,12 @@ final class TimelineContainerViewController: NSViewController {
 }
 
 extension TimelineContainerViewController: TimelineDelegate {
+
+	func timelineArticlesDidChange(_ timelineViewController: TimelineViewController) {
+		if timelineViewController === currentTimelineViewController {
+			updateMarkAllAsReadButton()
+		}
+	}
 
 	func timelineSelectionDidChange(_ timelineViewController: TimelineViewController, selectedArticles: [Article]?) {
 		delegate?.timelineSelectionDidChange(self, articles: selectedArticles, mode: mode(for: timelineViewController))
@@ -292,6 +301,9 @@ private extension TimelineContainerViewController {
 				return
 			}
 			self.delegate?.timelineRequestedQuickFind(self)
+		}
+		headerView.onMarkAllAsRead = { [weak self] in
+			self?.markDisplayedArticlesAsRead()
 		}
 		headerView.onToggleUnreadFilter = { [weak self] in
 			self?.toggleReadFilter()
@@ -420,6 +432,24 @@ private extension TimelineContainerViewController {
 			sortParameters: sortParameters,
 			density: AppDefaults.timelineDensity
 		)
+		updateMarkAllAsReadButton()
+	}
+
+	func updateMarkAllAsReadButton() {
+		let canMark = !isMarkingAllAsRead && currentTimelineViewController?.canMarkAllAsRead(displayedArticlesOnly: true) == true
+		headerView.setCanMarkAllAsRead(canMark)
+	}
+
+	func markDisplayedArticlesAsRead() {
+		guard !isMarkingAllAsRead, let currentTimelineViewController else {
+			return
+		}
+		isMarkingAllAsRead = true
+		updateMarkAllAsReadButton()
+		currentTimelineViewController.markAllAsRead(displayedArticlesOnly: true) { [weak self] in
+			self?.isMarkingAllAsRead = false
+			self?.updateMarkAllAsReadButton()
+		}
 	}
 
 	func confirmAndEmptyTrash() {

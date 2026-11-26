@@ -10,6 +10,8 @@ import AppKit
 
 final class TimelineTableRowView: NSTableRowView {
 
+	private static let revealAnimationKey = "rillink.timeline.reveal"
+
 	var isLastRow = false
 	var isSectionHeaderRow = false {
 		didSet {
@@ -162,9 +164,28 @@ final class TimelineTableRowView: NSTableRowView {
 
 	override func prepareForReuse() {
 		super.prepareForReuse()
+		layer?.removeAnimation(forKey: Self.revealAnimationKey)
 		isSectionHeaderRow = false
 		isHovered = false
 		updateHighlight(animated: false)
+	}
+
+	func animateReveal() {
+		let slide = CABasicAnimation(keyPath: "transform.translation.y")
+		slide.fromValue = -8.0
+		slide.toValue = 0.0
+		slide.duration = Motion.fast
+
+		let fade = CABasicAnimation(keyPath: "opacity")
+		fade.fromValue = 0.0
+		fade.toValue = 1.0
+		fade.duration = Motion.fast
+
+		let reveal = CAAnimationGroup()
+		reveal.animations = [slide, fade]
+		reveal.duration = Motion.fast
+		reveal.timingFunction = Motion.easeOut
+		layer?.add(reveal, forKey: Self.revealAnimationKey)
 	}
 
 	/// Computes the selection/hover rounded rect clamped to the visible list pane width so
