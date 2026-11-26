@@ -5,6 +5,11 @@
 
 import Foundation
 import os
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 import Account
 import Articles
 import Secrets
@@ -24,6 +29,7 @@ extension Notification.Name {
 
 	private static let logger = Logger(subsystem: Logger.nnwSubsystem, category: "NewsletterSyncManager")
 	private static let configDefaultsKey = "nnw.imapNewsletterConfig"
+	private static let configUpdatedAtKey = "nnw.imapNewsletterConfigUpdatedAt"
 	private static let cursorDefaultsPrefix = "nnw.imapSyncCursor."
 	private static let lastSyncDateKey = "nnw.imapLastSyncDate"
 	private static let lastSyncedCountKey = "nnw.imapLastSyncedCount"
@@ -32,19 +38,49 @@ extension Notification.Name {
 
 	private let syncService = IMAPNewsletterSyncService()
 	private var isSyncing = false
+	private var hasStarted = false
 
 	private init() {}
 
 	func start() {
 		AccountManager.shared.newsletterRefresher = self
-		syncFromUbiquitousStoreIfNeeded()
-		migrateAppPasswordToiCloudKeychainIfNeeded()
+		guard !hasStarted else {
+			return
+		}
+		hasStarted = true
+
 		NotificationCenter.default.addObserver(
 			self,
 			selector: #selector(ubiquitousStoreDidChange(_:)),
 			name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
 			object: NSUbiquitousKeyValueStore.default
 		)
+
+		#if canImport(UIKit)
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(applicationWillEnterForeground(_:)),
+			name: UIApplication.willEnterForegroundNotification,
+			object: nil
+		)
+		#elseif canImport(AppKit)
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(applicationDidBecomeActive(_:)),
+			name: NSApplication.didBecomeActiveNotification,
+			object: nil
+		)
+		#endif
+
+		syncConfigurationWithiCloud()
+	}
+
+	/// Triggers an iCloud Key-Value Store synchronization, reconciles local and iCloud newsletter
+	/// configuration, and migrates any legacy local Keychain App Password to iCloud Keychain.
+	func syncConfigurationWithiCloud() {
+		NSUbiquitousKeyValueStore.default.synchronize()
+		reconcileUbiquitousStore()
+		migrateAppPasswordToiCloudKeychainIfNeeded()
 	}
 
 	// MARK: - Configuration & Credentials
@@ -63,6 +99,10 @@ extension Notification.Name {
 			if let kvsData = NSUbiquitousKeyValueStore.default.data(forKey: Self.configDefaultsKey),
 			   let decoded = try? JSONDecoder().decode(IMAPNewsletterConfig.self, from: kvsData) {
 				UserDefaults.standard.set(kvsData, forKey: Self.configDefaultsKey)
+				let kvsUpdatedAt = NSUbiquitousKeyValueStore.default.double(forKey: Self.configUpdatedAtKey)
+				if kvsUpdatedAt > 0 {
+					UserDefaults.standard.set(kvsUpdatedAt, forKey: Self.configUpdatedAtKey)
+				}
 				return decoded
 			}
 			return IMAPNewsletterConfig()
@@ -71,8 +111,12 @@ extension Notification.Name {
 			guard let data = try? JSONEncoder().encode(newValue) else {
 				return
 			}
+			let updatedAt = Date().timeIntervalSince1970
 			UserDefaults.standard.set(data, forKey: Self.configDefaultsKey)
+			UserDefaults.standard.set(updatedAt, forKey: Self.configUpdatedAtKey)
 			NSUbiquitousKeyValueStore.default.set(data, forKey: Self.configDefaultsKey)
+			NSUbiquitousKeyValueStore.default.set(updatedAt, forKey: Self.configUpdatedAtKey)
+			NSUbiquitousKeyValueStore.default.synchronize()
 			NotificationCenter.default.post(name: .newsletterConfigurationDidSync, object: self)
 		}
 	}
@@ -195,6 +239,7 @@ extension Notification.Name {
 		set {
 			UserDefaults.standard.set(newValue, forKey: Self.dismissedUniqueIDsKey)
 			NSUbiquitousKeyValueStore.default.set(newValue, forKey: Self.dismissedUniqueIDsKey)
+			NSUbiquitousKeyValueStore.default.synchronize()
 		}
 	}
 
@@ -328,28 +373,188 @@ extension Notification.Name {
 		_ = retrieveAppPassword(for: currentConfig)
 	}
 
-	private func syncFromUbiquitousStoreIfNeeded() {
-		if UserDefaults.standard.data(forKey: Self.configDefaultsKey) == nil,
-		   let kvsData = NSUbiquitousKeyValueStore.default.data(forKey: Self.configDefaultsKey) {
-			UserDefaults.standard.set(kvsData, forKey: Self.configDefaultsKey)
+	private func isConfigured(_ config: IMAPNewsletterConfig) -> Bool {
+		!IMAPInputSanitizer.sanitizeEmailAddress(config.username).isEmpty
+			&& !IMAPInputSanitizer.sanitizeHost(config.host).isEmpty
+	}
+
+	private func mergeDismissedUniqueIDs(local: [String], remote: [String]) -> [String] {
+		var merged = local
+		var seen = Set(local)
+		for uniqueID in remote where !uniqueID.isEmpty {
+			if seen.insert(uniqueID).inserted {
+				merged.append(uniqueID)
+			}
 		}
-		if UserDefaults.standard.stringArray(forKey: Self.dismissedUniqueIDsKey) == nil,
-		   let kvsDismissed = NSUbiquitousKeyValueStore.default.array(forKey: Self.dismissedUniqueIDsKey) as? [String] {
-			UserDefaults.standard.set(kvsDismissed, forKey: Self.dismissedUniqueIDsKey)
+		if merged.count > Self.maxDismissedUniqueIDsCount {
+			merged = Array(merged.suffix(Self.maxDismissedUniqueIDsCount))
+		}
+		return merged
+	}
+
+	private func reconcileUbiquitousStore() {
+		let kvs = NSUbiquitousKeyValueStore.default
+		let localData = UserDefaults.standard.data(forKey: Self.configDefaultsKey)
+		let kvsData = kvs.data(forKey: Self.configDefaultsKey)
+		let localUpdatedAt = UserDefaults.standard.double(forKey: Self.configUpdatedAtKey)
+		let kvsUpdatedAt = kvs.double(forKey: Self.configUpdatedAtKey)
+
+		let localConfig = localData.flatMap { try? JSONDecoder().decode(IMAPNewsletterConfig.self, from: $0) }
+		let kvsConfig = kvsData.flatMap { try? JSONDecoder().decode(IMAPNewsletterConfig.self, from: $0) }
+
+		var didPullRemoteConfig = false
+
+		if let kvsData, let kvsConfig {
+			if localData == nil || localConfig == nil {
+				UserDefaults.standard.set(kvsData, forKey: Self.configDefaultsKey)
+				if kvsUpdatedAt > 0 {
+					UserDefaults.standard.set(kvsUpdatedAt, forKey: Self.configUpdatedAtKey)
+				}
+				didPullRemoteConfig = true
+			} else if let localConfig, localConfig != kvsConfig {
+				let shouldPullFromKVS: Bool
+				let shouldPushToKVS: Bool
+
+				if kvsUpdatedAt > localUpdatedAt {
+					shouldPullFromKVS = true
+					shouldPushToKVS = false
+				} else if localUpdatedAt > kvsUpdatedAt {
+					shouldPullFromKVS = false
+					shouldPushToKVS = true
+				} else {
+					// Legacy records without timestamps: prefer a configured/enabled mailbox over an empty/disabled default.
+					if (!isConfigured(localConfig) && isConfigured(kvsConfig))
+						|| (!localConfig.isEnabled && kvsConfig.isEnabled && isConfigured(kvsConfig)) {
+						shouldPullFromKVS = true
+						shouldPushToKVS = false
+					} else if isConfigured(localConfig) && !isConfigured(kvsConfig) {
+						shouldPullFromKVS = false
+						shouldPushToKVS = true
+					} else {
+						shouldPullFromKVS = false
+						shouldPushToKVS = false
+					}
+				}
+
+				if shouldPullFromKVS {
+					UserDefaults.standard.set(kvsData, forKey: Self.configDefaultsKey)
+					if kvsUpdatedAt > 0 {
+						UserDefaults.standard.set(kvsUpdatedAt, forKey: Self.configUpdatedAtKey)
+					}
+					didPullRemoteConfig = true
+				} else if shouldPushToKVS, let localData {
+					let ts = localUpdatedAt > 0 ? localUpdatedAt : Date().timeIntervalSince1970
+					UserDefaults.standard.set(ts, forKey: Self.configUpdatedAtKey)
+					kvs.set(localData, forKey: Self.configDefaultsKey)
+					kvs.set(ts, forKey: Self.configUpdatedAtKey)
+					kvs.synchronize()
+				}
+			} else if localUpdatedAt == 0, kvsUpdatedAt > 0 {
+				UserDefaults.standard.set(kvsUpdatedAt, forKey: Self.configUpdatedAtKey)
+			}
+		} else if let localData, let localConfig, isConfigured(localConfig) {
+			// Push an existing locally configured mailbox up to iCloud KVS if the cloud store is still empty.
+			let ts = localUpdatedAt > 0 ? localUpdatedAt : Date().timeIntervalSince1970
+			UserDefaults.standard.set(ts, forKey: Self.configUpdatedAtKey)
+			kvs.set(localData, forKey: Self.configDefaultsKey)
+			kvs.set(ts, forKey: Self.configUpdatedAtKey)
+			kvs.synchronize()
+			Self.logger.info("NewsletterSyncManager: pushed existing local IMAP configuration to iCloud KVS")
+		}
+
+		let localDismissed = UserDefaults.standard.stringArray(forKey: Self.dismissedUniqueIDsKey)
+		let kvsDismissed = kvs.array(forKey: Self.dismissedUniqueIDsKey) as? [String]
+		if let kvsDismissed {
+			let merged = mergeDismissedUniqueIDs(local: localDismissed ?? [], remote: kvsDismissed)
+			if merged != (localDismissed ?? []) {
+				UserDefaults.standard.set(merged, forKey: Self.dismissedUniqueIDsKey)
+			}
+			if merged != kvsDismissed {
+				kvs.set(merged, forKey: Self.dismissedUniqueIDsKey)
+				kvs.synchronize()
+			}
+		} else if let localDismissed, !localDismissed.isEmpty {
+			kvs.set(localDismissed, forKey: Self.dismissedUniqueIDsKey)
+			kvs.synchronize()
+		}
+
+		if didPullRemoteConfig {
+			Self.logger.info("NewsletterSyncManager: pulled IMAP configuration from iCloud KVS")
+			NotificationCenter.default.post(name: .newsletterConfigurationDidSync, object: self)
 		}
 	}
 
-	@objc nonisolated private func ubiquitousStoreDidChange(_ notification: Notification) {
+	#if canImport(UIKit)
+	@objc nonisolated private func applicationWillEnterForeground(_ notification: Notification) {
 		Task { @MainActor in
+			syncConfigurationWithiCloud()
+		}
+	}
+	#elseif canImport(AppKit)
+	@objc nonisolated private func applicationDidBecomeActive(_ notification: Notification) {
+		Task { @MainActor in
+			syncConfigurationWithiCloud()
+		}
+	}
+	#endif
+
+	@objc nonisolated private func ubiquitousStoreDidChange(_ notification: Notification) {
+		let reason = notification.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+		let changedKeys = notification.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String]
+
+		Task { @MainActor in
+			if reason == NSUbiquitousKeyValueStoreQuotaViolationChange {
+				return
+			}
+
+			let kvs = NSUbiquitousKeyValueStore.default
+			let isInitialOrAccountSync = (reason == NSUbiquitousKeyValueStoreInitialSyncChange || reason == NSUbiquitousKeyValueStoreAccountChange)
+			let configKeyChanged = changedKeys == nil
+				|| isInitialOrAccountSync
+				|| changedKeys?.contains(Self.configDefaultsKey) == true
+				|| changedKeys?.contains(Self.configUpdatedAtKey) == true
+			let dismissedKeyChanged = changedKeys == nil
+				|| isInitialOrAccountSync
+				|| changedKeys?.contains(Self.dismissedUniqueIDsKey) == true
+
 			var didUpdateConfig = false
-			if let kvsData = NSUbiquitousKeyValueStore.default.data(forKey: Self.configDefaultsKey) {
-				UserDefaults.standard.set(kvsData, forKey: Self.configDefaultsKey)
-				didUpdateConfig = true
+			if configKeyChanged, let kvsData = kvs.data(forKey: Self.configDefaultsKey) {
+				let localData = UserDefaults.standard.data(forKey: Self.configDefaultsKey)
+				let localUpdatedAt = UserDefaults.standard.double(forKey: Self.configUpdatedAtKey)
+				let kvsUpdatedAt = kvs.double(forKey: Self.configUpdatedAtKey)
+				let localConfig = localData.flatMap { try? JSONDecoder().decode(IMAPNewsletterConfig.self, from: $0) }
+				let kvsConfig = try? JSONDecoder().decode(IMAPNewsletterConfig.self, from: kvsData)
+
+				let shouldApplyRemote: Bool
+				if localData == nil || localConfig == nil {
+					shouldApplyRemote = true
+				} else if kvsData == localData {
+					shouldApplyRemote = false
+				} else if kvsUpdatedAt >= localUpdatedAt || localUpdatedAt == 0 {
+					shouldApplyRemote = true
+				} else if let localConfig, let kvsConfig, !isConfigured(localConfig), isConfigured(kvsConfig) {
+					shouldApplyRemote = true
+				} else {
+					shouldApplyRemote = false
+				}
+
+				if shouldApplyRemote {
+					UserDefaults.standard.set(kvsData, forKey: Self.configDefaultsKey)
+					if kvsUpdatedAt > 0 {
+						UserDefaults.standard.set(kvsUpdatedAt, forKey: Self.configUpdatedAtKey)
+					}
+					didUpdateConfig = true
+				}
 			}
-			if let kvsDismissed = NSUbiquitousKeyValueStore.default.array(forKey: Self.dismissedUniqueIDsKey) as? [String] {
-				UserDefaults.standard.set(kvsDismissed, forKey: Self.dismissedUniqueIDsKey)
+
+			if dismissedKeyChanged, let kvsDismissed = kvs.array(forKey: Self.dismissedUniqueIDsKey) as? [String] {
+				let localDismissed = UserDefaults.standard.stringArray(forKey: Self.dismissedUniqueIDsKey) ?? []
+				let merged = mergeDismissedUniqueIDs(local: localDismissed, remote: kvsDismissed)
+				UserDefaults.standard.set(merged, forKey: Self.dismissedUniqueIDsKey)
 			}
+
 			if didUpdateConfig {
+				migrateAppPasswordToiCloudKeychainIfNeeded()
 				NotificationCenter.default.post(name: .newsletterConfigurationDidSync, object: self)
 			}
 		}

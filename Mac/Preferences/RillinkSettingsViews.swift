@@ -807,6 +807,7 @@ struct RillinkInboxMailSettingsView: View {
 
 	@State private var isTesting = false
 	@State private var isSyncing = false
+	@State private var isReloadingFromStore = false
 	@State private var feedbackText: String?
 	@State private var feedbackIsError = false
 
@@ -896,11 +897,12 @@ struct RillinkInboxMailSettingsView: View {
 			}
 		}
 		.onAppear {
-			if appPassword.isEmpty {
-				let cfg = NewsletterSyncManager.shared.config
-				if let synced = NewsletterSyncManager.shared.retrieveAppPassword(for: cfg) {
-					appPassword = synced
-				}
+			NewsletterSyncManager.shared.syncConfigurationWithiCloud()
+			let cfg = NewsletterSyncManager.shared.config
+			if !isShowingSetupForm && username.isEmpty && !cfg.username.isEmpty {
+				reloadFromStore()
+			} else if appPassword.isEmpty, let synced = NewsletterSyncManager.shared.retrieveAppPassword(for: cfg) {
+				appPassword = synced
 			}
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .newsletterConfigurationDidSync)) { _ in
@@ -1082,7 +1084,13 @@ struct RillinkInboxMailSettingsView: View {
 	}
 
 	private func persistSilently() {
+		guard !isReloadingFromStore else {
+			return
+		}
 		let cfg = buildConfig(enabled: isEnabled)
+		guard cfg != NewsletterSyncManager.shared.config else {
+			return
+		}
 		let cleanedPass = IMAPInputSanitizer.sanitizeAppPassword(appPassword)
 		try? NewsletterSyncManager.shared.saveConfiguration(cfg, appPassword: cleanedPass.isEmpty ? nil : cleanedPass)
 	}
@@ -1155,6 +1163,7 @@ struct RillinkInboxMailSettingsView: View {
 	}
 
 	private func reloadFromStore() {
+		isReloadingFromStore = true
 		let cfg = NewsletterSyncManager.shared.config
 		isEnabled = cfg.isEnabled
 		selectedPreset = IMAPServerPreset.matching(host: cfg.host, port: cfg.port)
@@ -1167,6 +1176,9 @@ struct RillinkInboxMailSettingsView: View {
 		autoSyncOnRefresh = cfg.autoSyncOnRefresh
 		if let synced = NewsletterSyncManager.shared.retrieveAppPassword(for: cfg) {
 			appPassword = synced
+		}
+		DispatchQueue.main.async {
+			isReloadingFromStore = false
 		}
 	}
 }

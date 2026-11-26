@@ -46,6 +46,7 @@ struct IMAPNewsletterSettingsView: View {
 	@State private var isSyncing = false
 	@State private var isProcessingTrash = false
 	@State private var isConfirmingEmptyTrash = false
+	@State private var isReloadingFromStore = false
 	@State private var saveFeedback: ActionFeedback?
 	@State private var testFeedback: ActionFeedback?
 	@State private var syncFeedback: ActionFeedback?
@@ -470,11 +471,12 @@ struct IMAPNewsletterSettingsView: View {
 			Text(NSLocalizedString("All articles in Trash will be permanently deleted from this device and iCloud. Emails on your mail server will not be affected.", comment: "Empty Trash alert message"))
 		}
 		.onAppear {
-			if appPassword.isEmpty {
-				let cfg = NewsletterSyncManager.shared.config
-				if let syncedPassword = NewsletterSyncManager.shared.retrieveAppPassword(for: cfg) {
-					appPassword = syncedPassword
-				}
+			NewsletterSyncManager.shared.syncConfigurationWithiCloud()
+			let cfg = NewsletterSyncManager.shared.config
+			if username.isEmpty && !cfg.username.isEmpty {
+				reloadNewsletterConfigFromStore()
+			} else if appPassword.isEmpty, let syncedPassword = NewsletterSyncManager.shared.retrieveAppPassword(for: cfg) {
+				appPassword = syncedPassword
 			}
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .newsletterConfigurationDidSync)) { _ in
@@ -505,6 +507,7 @@ private extension IMAPNewsletterSettingsView {
 	}
 
 	func reloadNewsletterConfigFromStore() {
+		isReloadingFromStore = true
 		let cfg = NewsletterSyncManager.shared.config
 		isEnabled = cfg.isEnabled
 		selectedPreset = IMAPServerPreset.matching(host: cfg.host, port: cfg.port)
@@ -519,6 +522,9 @@ private extension IMAPNewsletterSettingsView {
 		markAsReadOnServer = cfg.markAsReadOnServer
 		if let syncedPassword = NewsletterSyncManager.shared.retrieveAppPassword(for: cfg) {
 			appPassword = syncedPassword
+		}
+		DispatchQueue.main.async {
+			isReloadingFromStore = false
 		}
 	}
 
@@ -543,6 +549,9 @@ private extension IMAPNewsletterSettingsView {
 	}
 
 	func persistConfigSilently() {
+		guard !isReloadingFromStore else {
+			return
+		}
 		let cfg = buildConfig()
 		guard cfg != NewsletterSyncManager.shared.config else {
 			return
@@ -553,13 +562,19 @@ private extension IMAPNewsletterSettingsView {
 
 	func saveSettings() {
 		saveFeedback = nil
-		let cfg = buildConfig()
 		let cleanedPassword = IMAPInputSanitizer.sanitizeAppPassword(appPassword)
 		if cleanedPassword != appPassword {
 			appPassword = cleanedPassword
 		}
+		var cfg = buildConfig()
+		if !cfg.isEnabled && !cfg.host.isEmpty && !cfg.username.isEmpty && !cleanedPassword.isEmpty {
+			cfg.isEnabled = true
+		}
 		do {
 			try NewsletterSyncManager.shared.saveConfiguration(cfg, appPassword: cleanedPassword)
+			if isEnabled != cfg.isEnabled {
+				isEnabled = cfg.isEnabled
+			}
 			saveFeedback = ActionFeedback(
 				message: NSLocalizedString("Configuration saved.", comment: "IMAP saved"),
 				isError: false

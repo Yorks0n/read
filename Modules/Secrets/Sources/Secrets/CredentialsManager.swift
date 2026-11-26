@@ -76,8 +76,13 @@ public struct CredentialsManager {
 
 	public static func retrieveCredentials(type: CredentialsType, server: String, username: String, synchronizable: Bool = false) throws -> Credentials? {
 		if synchronizable {
-			if let syncedCredentials = try retrieveSynchronizableCredentials(type: type, server: server, username: username) {
-				return syncedCredentials
+			var syncError: Error?
+			do {
+				if let syncedCredentials = try retrieveSynchronizableCredentials(type: type, server: server, username: username) {
+					return syncedCredentials
+				}
+			} catch {
+				syncError = error
 			}
 			// Fallback to legacy local-only credentials and migrate them to iCloud Keychain automatically.
 			if let localCredentials = try retrieveLocalCredentials(type: type, server: server, username: username) {
@@ -85,6 +90,9 @@ public struct CredentialsManager {
 					try? removeLocalCredentials(type: type, server: server, username: username)
 				}
 				return localCredentials
+			}
+			if let syncError {
+				throw syncError
 			}
 			return nil
 		}
