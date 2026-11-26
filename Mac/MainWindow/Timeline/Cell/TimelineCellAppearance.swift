@@ -2,8 +2,7 @@
 //  TimelineCellAppearance.swift
 //  NetNewsWire
 //
-//  Created by Brent Simmons on 2/6/16.
-//  Copyright © 2016 Ranchero Software, LLC. All rights reserved.
+//  Rillink V1.0 article list typography, spacing, and density appearance tokens (Sections 3.3 & 5.1).
 //
 
 import AppKit
@@ -11,87 +10,121 @@ import Images
 
 struct TimelineCellAppearance: Equatable {
 
+	let density: TimelineDensity
+	let isManagementMode: Bool
 	let showIcon: Bool
 	let showsLargeThumbnails: Bool
 
 	let cellPadding: NSEdgeInsets
+	let maxContentWidth: CGFloat
 
 	let feedNameFont: NSFont
-
 	let dateFont: NSFont
 	let dateMarginLeft: CGFloat = 8.0
 
 	let feedNameAndDateAboveTitle: Bool
-	let feedNameAndDateBottomMargin: CGFloat = 2.0 // Above the title, when feedNameAndDateAboveTitle
+	let feedNameAndDateBottomMargin: CGFloat = 4.0
 
 	let titleFont: NSFont
-	let titleBottomMargin: CGFloat = 1.0
-	let numberOfLines: Int // Shared by the title and summary, or the title alone when there’s no summary
+	let titleBottomMargin: CGFloat = 4.0
+	let numberOfLines: Int
 	let showsSummary: Bool
-	let textOnlyNumberOfLines: Int // For the text when there’s no title
+	let textOnlyNumberOfLines: Int
 	static let fullTitleMaximumNumberOfLines = 12
 	static let fullTitleTextOnlyMaximumNumberOfLines = 4
 
 	let textFont: NSFont
-
 	let textOnlyFont: NSFont
 
-	let unreadCircleDimension: CGFloat = 8.0
-	let unreadCircleMarginRight: CGFloat = 8.0
-
-	let starDimension: CGFloat = 13.0
+	// Zero left indicator gutter: Color over Icons (Section 3.1).
+	let unreadCircleDimension: CGFloat = 0.0
+	let unreadCircleMarginRight: CGFloat = 0.0
+	let starDimension: CGFloat = 0.0
 
 	let drawsGrid = false
 
 	let iconSize: NSSize
-	let iconMarginLeft: CGFloat = 8.0
+	let iconMarginLeft: CGFloat = 0.0
 	let iconMarginRight: CGFloat = 8.0
-	let iconAdjustmentTop: CGFloat = 4.0
+	let iconAdjustmentTop: CGFloat = 2.0
 	let iconCornerRadius: CGFloat = 4.0
 
-	let thumbnailMaximumDimension: CGFloat = 76.0 // Smaller when the row is too short
-	let thumbnailMarginLeft: CGFloat = 8.0
-	let thumbnailCornerRadius: CGFloat = 4.0
-	let largeThumbnailMarginTop: CGFloat = 8.0
-	let largeThumbnailHeight: CGFloat = 180.0
+	let thumbnailSize: NSSize = DesignTokens.Layout.comfortableThumbnailSize
+	let thumbnailMaximumDimension: CGFloat = 72.0
+	let thumbnailMarginLeft: CGFloat = 14.0
+	let thumbnailCornerRadius: CGFloat = DesignTokens.Layout.thumbnailCornerRadius
+	let largeThumbnailMarginBottom: CGFloat = 10.0
+	let largeThumbnailMaxHeight: CGFloat = 220.0
 
 	let boxLeftMargin: CGFloat
 
-	/// With `showsFullTitles`, the title gets up to `fullTitleMaximumNumberOfLines` lines and there’s no summary.
-	/// An article with no title gets up to `fullTitleTextOnlyMaximumNumberOfLines` lines of text instead.
-	init(showIcon: Bool, textSize: TimelineTextSize, iconSize: IconSize, numberOfLines: Int, showsFullTitles: Bool, feedNameAndDateAboveTitle: Bool, showsLargeThumbnails: Bool) {
+	init(
+		density: TimelineDensity = AppDefaults.timelineDensity,
+		isManagementMode: Bool = false,
+		showIcon: Bool,
+		textSize: TimelineTextSize,
+		iconSize: IconSize,
+		numberOfLines: Int,
+		showsFullTitles: Bool,
+		feedNameAndDateAboveTitle: Bool,
+		showsLargeThumbnails: Bool
+	) {
+		self.density = density
+		self.isManagementMode = isManagementMode
 
-		let largeItemFontSize = textSize.pointSize
-		let smallItemFontSize = floor(largeItemFontSize * 0.90)
+		let titlePointSize = textSize.pointSize
+		let metaPointSize = max(11.0, min(13.0, titlePointSize - 3.0))
+		let summaryPointSize = max(12.0, min(14.0, titlePointSize - 2.0))
 
-		self.feedNameFont = NSFont.systemFont(ofSize: smallItemFontSize, weight: NSFont.Weight.bold)
-		self.dateFont = NSFont.systemFont(ofSize: smallItemFontSize, weight: NSFont.Weight.bold)
-		self.titleFont = NSFont.systemFont(ofSize: largeItemFontSize, weight: NSFont.Weight.semibold)
-		self.textFont = NSFont.systemFont(ofSize: largeItemFontSize)
-		self.textOnlyFont = NSFont.systemFont(ofSize: largeItemFontSize)
+		// Corrected hierarchy: Title Medium, Metadata & Summary Regular (Section 3.3).
+		self.titleFont = NSFont.systemFont(ofSize: titlePointSize, weight: .medium)
+		self.feedNameFont = NSFont.systemFont(ofSize: metaPointSize, weight: .regular)
+		self.dateFont = NSFont.monospacedDigitSystemFont(ofSize: metaPointSize, weight: .regular)
+		self.textFont = NSFont.systemFont(ofSize: summaryPointSize, weight: .regular)
+		self.textOnlyFont = NSFont.systemFont(ofSize: titlePointSize, weight: .medium)
 
-		self.showIcon = showIcon
+		self.showIcon = false // Clean left-aligned typography-first list without avatar clutter
 		self.iconSize = iconSize.size
-		self.numberOfLines = showsFullTitles ? Self.fullTitleMaximumNumberOfLines : numberOfLines
-		self.showsSummary = !showsFullTitles
-		self.textOnlyNumberOfLines = showsFullTitles ? Self.fullTitleTextOnlyMaximumNumberOfLines : numberOfLines
-		self.feedNameAndDateAboveTitle = feedNameAndDateAboveTitle
-		self.showsLargeThumbnails = showsLargeThumbnails
+		self.feedNameAndDateAboveTitle = false // Title -> Metadata -> Optional Summary (Section 5.1)
 
-		cellPadding = NSEdgeInsets(top: 8.0, left: 4.0, bottom: 10.0, right: 4.0)
+		switch density {
+		case .minimal:
+			self.numberOfLines = 2
+			self.showsSummary = false
+			self.showsLargeThumbnails = false
+			self.cellPadding = NSEdgeInsets(top: 9.0, left: isManagementMode ? 28.0 : 18.0, bottom: 9.0, right: isManagementMode ? 28.0 : 18.0)
+		case .comfortable:
+			self.numberOfLines = showsFullTitles ? Self.fullTitleMaximumNumberOfLines : 2
+			self.showsSummary = !showsFullTitles
+			self.showsLargeThumbnails = false
+			self.cellPadding = NSEdgeInsets(top: 13.0, left: isManagementMode ? 28.0 : 18.0, bottom: 13.0, right: isManagementMode ? 28.0 : 18.0)
+		case .editorial:
+			self.numberOfLines = showsFullTitles ? Self.fullTitleMaximumNumberOfLines : 2
+			self.showsSummary = !showsFullTitles
+			self.showsLargeThumbnails = true
+			self.cellPadding = NSEdgeInsets(top: 18.0, left: isManagementMode ? 28.0 : 18.0, bottom: 18.0, right: isManagementMode ? 28.0 : 18.0)
+		}
 
-		let margin = self.cellPadding.left + self.unreadCircleDimension + self.unreadCircleMarginRight
-		self.boxLeftMargin = margin
+		self.textOnlyNumberOfLines = 2
+		self.maxContentWidth = DesignTokens.Layout.listManagementMaxContentWidth
+		self.boxLeftMargin = self.cellPadding.left
+	}
+
+	func horizontalContentInset(for totalWidth: CGFloat) -> CGFloat {
+		guard totalWidth > maxContentWidth + (cellPadding.left + cellPadding.right) else {
+			return cellPadding.left
+		}
+		return floor((totalWidth - maxContentWidth) / 2.0)
 	}
 }
 
 extension TimelineTextSize {
 
-	private static let smallPointSize: CGFloat = 12
-	private static let mediumPointSize: CGFloat = 14
+	private static let smallPointSize: CGFloat = 14
+	private static let mediumPointSize: CGFloat = 15
 	private static let largePointSize: CGFloat = 16
-	private static let extraLargePointSize: CGFloat = 19
-	private static let extraExtraLargePointSize: CGFloat = 22
+	private static let extraLargePointSize: CGFloat = 18
+	private static let extraExtraLargePointSize: CGFloat = 20
 
 	var pointSize: CGFloat {
 		switch self {

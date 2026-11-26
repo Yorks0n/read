@@ -24,6 +24,22 @@ final class TimelineTableView: NSTableView {
 		return NSLocalizedString("Timeline", comment: "Timeline")
 	}
 
+	func refreshArticleHover() {
+		guard let window, window.isKeyWindow, !isHiddenOrHasHiddenAncestor else {
+			return
+		}
+		let windowPoint = window.mouseLocationOutsideOfEventStream
+		let point = convert(windowPoint, from: nil)
+		guard visibleRect.contains(point) else {
+			return
+		}
+		let index = row(at: point)
+		guard index >= 0, let rowView = rowView(atRow: index, makeIfNecessary: false) as? TimelineTableRowView else {
+			return
+		}
+		rowView.updateHover(at: windowPoint)
+	}
+
 	// MARK: - NSResponder
 
 	override func keyDown(with event: NSEvent) {

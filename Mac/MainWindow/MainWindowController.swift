@@ -17,6 +17,12 @@ enum TimelineSourceMode {
 	case regular, search
 }
 
+enum MainWindowLayoutMode: Equatable {
+	case management
+	case reading
+	case focus
+}
+
 final class MainWindowController: NSWindowController, NSUserInterfaceValidations {
 	static private let logger = Logger(subsystem: Logger.nnwSubsystem, category: "MainWindowController")
 
@@ -41,11 +47,11 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 		return window?.toolbar?.existingItem(withIdentifier: .share)
 	}
 
-	private static let detailViewMinimumWidth = 384
+	private static let detailViewMinimumWidth = 440
 	private static let detailViewMinimumHeight: CGFloat = 200
-	private static let timelineMinimumWidth: CGFloat = 220
+	private static let timelineMinimumWidth: CGFloat = 270
 	private static let timelineMinimumHeight: CGFloat = 120
-	private static let sidebarMinimumWidth: CGFloat = 96
+	private static let sidebarMinimumWidth: CGFloat = 180
 	// Traffic lights + toggle sidebar button + macOS title/subtitle reservation + margins.
 	private static let collapsedSidebarToolbarBaseWidth: CGFloat = 248
 	private static let toolbarItemApproximateWidth: CGFloat = 44
@@ -53,7 +59,14 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 	private static let defaultColumnLayoutTimelineHeightFraction: CGFloat = 0.4
 	private static let sidebarHoldingPriority: Float = 260
 	private static let timelineHoldingPriority: Float = 255
-	private static let toolbarIdentifier = "MainWindowToolbar2"
+	private static let toolbarIdentifier = "RillinkMainWindowToolbarV1"
+	private var layoutMode: MainWindowLayoutMode = .management
+	private var layoutModeBeforeFocus: MainWindowLayoutMode = .reading
+	private var readingGeometryBeforeFocus: (sidebarWidth: CGFloat?, readerDividerPosition: CGFloat)?
+	private var layoutTransitionID: UUID?
+	private lazy var magicPlusOverlayView = MagicPlusOverlayView()
+	private lazy var quickFindWindowController = QuickFindWindowController()
+	private var keyEventMonitor: Any?
 	private var splitViewController: NSSplitViewController?
 	// Column layout only: the vertical split holding the timeline above the article view.
 	private var contentSplitViewController: NSSplitViewController?
@@ -102,20 +115,32 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 
 		if let window = window {
 			let point = NSPoint(x: 128, y: 64)
-			let size = NSSize(width: 1345, height: 900)
-			let minSize = NSSize(width: 600, height: 600)
+			let size = NSSize(width: 1320, height: 860)
+			let minSize = NSSize(width: 720, height: 560)
 			window.setPointAndSizeAdjustingForScreen(point: point, size: size, minimumSize: minSize)
+			window.titleVisibility = .hidden
+			window.titlebarAppearsTransparent = true
+			window.backgroundColor = DesignTokens.Colors.surfaceCanvas
 		}
 
 		// The three panes live for the window’s life. Switching layout rebuilds only the split views around them.
 		let sidebarViewController = SidebarViewController()
 		sidebarViewController.delegate = self
+		sidebarViewController.onRequestAddSubscription = { [weak self] in
+			self?.magicPlusOverlayView.toggleMenu()
+		}
+		sidebarViewController.onRequestToggleSidebar = { [weak self] in
+			self?.toggleSidebarPane(self)
+		}
 		sidebarViewController.view.translatesAutoresizingMaskIntoConstraints = false
 		sidebarViewController.view.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.sidebarMinimumWidth).isActive = true
 		self.sidebarViewController = sidebarViewController
 
 		let timelineContainerViewController = TimelineContainerViewController()
 		timelineContainerViewController.delegate = self
+		timelineContainerViewController.onRequestToggleSidebar = { [weak self] in
+			self?.toggleSidebarPane(self)
+		}
 		self.timelineContainerViewController = timelineContainerViewController
 
 		let detailViewController = DetailViewController()
@@ -126,6 +151,8 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 		updateStatusBarVisibility()
 
 		installSplitViewController(for: timelineLayout)
+		configureQuickFind()
+		applyLayoutMode(.management, animated: false)
 
 		sharingServicePickerDelegate = SharingServicePickerDelegate(self.window)
 
@@ -626,16 +653,75 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 		sidebarViewController?.outlineView.selectNextRow(sender)
 	}
 
+	@IBAction func gotoInbox(_ sender: Any?) {
+		sidebarViewController?.gotoInbox(sender)
+	}
+
+	@IBAction func gotoNewsletter(_ sender: Any?) {
+		sidebarViewController?.gotoNewsletter(sender)
+	}
+
 	@IBAction func gotoToday(_ sender: Any?) {
-		sidebarViewController?.gotoToday(sender)
+		sidebarViewController?.gotoInbox(sender)
 	}
 
 	@IBAction func gotoAllUnread(_ sender: Any?) {
 		sidebarViewController?.gotoAllUnread(sender)
 	}
 
+	@IBAction func gotoAllArticles(_ sender: Any?) {
+		sidebarViewController?.gotoAllArticles(sender)
+	}
+
 	@IBAction func gotoStarred(_ sender: Any?) {
 		sidebarViewController?.gotoStarred(sender)
+	}
+
+	@IBAction func gotoTrash(_ sender: Any?) {
+		sidebarViewController?.gotoTrash(sender)
+	}
+
+	@IBAction func enterManagementMode(_ sender: Any?) {
+		if layoutMode == .focus {
+			applyLayoutMode(.reading, animated: true)
+		} else {
+			applyLayoutMode(.management, animated: true)
+		}
+	}
+
+	@IBAction func enterReadingMode(_ sender: Any?) {
+		applyLayoutMode(.reading, animated: true)
+		detailViewController?.focus()
+	}
+
+	@IBAction func toggleFocusMode(_ sender: Any?) {
+		if layoutMode == .focus {
+			applyLayoutMode(layoutModeBeforeFocus, animated: true)
+		} else {
+			layoutModeBeforeFocus = (layoutMode == .management && oneSelectedArticle == nil) ? .management : .reading
+			applyLayoutMode(.focus, animated: true)
+		}
+	}
+
+	@IBAction func toggleMagicPlus(_ sender: Any?) {
+		if layoutMode == .focus {
+			applyLayoutMode(.reading, animated: true)
+		}
+		magicPlusOverlayView.toggleMenu()
+	}
+
+	@IBAction func showQuickFind(_ sender: Any?) {
+		guard let window else {
+			return
+		}
+		quickFindWindowController.present(relativeTo: window)
+	}
+
+	@IBAction func showInReaderFind(_ sender: Any?) {
+		if layoutMode == .management && oneSelectedArticle != nil {
+			applyLayoutMode(.reading, animated: true)
+		}
+		detailViewController?.showFindBar()
 	}
 
 	@IBAction func toolbarShowShareMenu(_ sender: Any?) {
@@ -740,8 +826,17 @@ extension MainWindowController: NSWindowDelegate {
 		restoreState(from: state)
 	}
 
+	func windowDidBecomeKey(_ notification: Notification) {
+		installKeyboardMonitor()
+	}
+
 	func windowWillClose(_ notification: Notification) {
 		Self.logger.debug("MainWindowController: windowWillClose")
+		if let monitor = keyEventMonitor {
+			NSEvent.removeMonitor(monitor)
+			keyEventMonitor = nil
+		}
+		quickFindWindowController.dismiss()
 		detailViewController?.stopMediaPlayback()
 		appDelegate.removeMainWindow(self)
 	}
@@ -818,6 +913,20 @@ extension MainWindowController: TimelineContainerViewControllerDelegate {
 
 	func timelineInvalidatedRestorationState(_: TimelineContainerViewController) {
 		invalidateRestorableState()
+	}
+
+	func timelineDidActivateArticle(_: TimelineContainerViewController, article: Article) {
+		if layoutMode == .management {
+			applyLayoutMode(.reading, animated: true)
+		}
+	}
+
+	func timelineReadFilterDidChange(_: TimelineContainerViewController, isFiltered: Bool) {
+		sidebarViewController?.setReadFilterLinked(isFiltered)
+	}
+
+	func timelineRequestedQuickFind(_: TimelineContainerViewController) {
+		showQuickFind(self)
 	}
 
 }
@@ -975,6 +1084,30 @@ extension MainWindowController: DetailViewControllerDelegate {
 
 	func detailViewController(_ detailViewController: DetailViewController, mouseoverLinkDidChange link: String?) {
 		mouseoverLink = link
+	}
+
+	func detailViewControllerDidRequestManagementMode(_ detailViewController: DetailViewController) {
+		applyLayoutMode(.management, animated: true)
+	}
+
+	func detailViewControllerDidRequestToggleFocusMode(_ detailViewController: DetailViewController) {
+		toggleFocusMode(self)
+	}
+
+	func detailViewControllerDidRequestToggleRead(_ detailViewController: DetailViewController) {
+		toggleRead(self)
+	}
+
+	func detailViewControllerDidRequestToggleArchive(_ detailViewController: DetailViewController) {
+		toggleStarred(self)
+	}
+
+	func detailViewControllerDidRequestOpenInBrowser(_ detailViewController: DetailViewController) {
+		openArticleInBrowser(self)
+	}
+
+	func detailViewControllerDidRequestMoveToTrash(_ detailViewController: DetailViewController) {
+		moveSelectedArticlesToTrash(self)
 	}
 }
 
@@ -1167,21 +1300,9 @@ extension MainWindowController: NSToolbarDelegate {
 	func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
 		[
 			NSToolbarItem.Identifier.toggleSidebar,
-			.flexibleSpace,
-			.refresh,
-			.newSidebarItemMenu,
 			.sidebarTrackingSeparator,
-			.markAllAsRead,
-			.toggleReadArticlesFilter,
-			.timelineTrackingSeparator,
 			.flexibleSpace,
-			.markRead,
-			.markStar,
-			.nextUnread,
-			.readerView,
-			.share,
-			.openInBrowser,
-			.search
+			.refresh
 		]
 	}
 
@@ -1247,16 +1368,11 @@ private extension MainWindowController {
 		let isSidebarHidden = sidebarSplitViewItem?.isCollapsed ?? false
 		let firstResponderView = window.firstResponder as? NSView
 
-		// The toolbar lives for the window’s life so the user’s customization is one thing. Only its tracking separators
-		// depend on the split views: they come out before the swap and go back in the same positions after,
-		// which also lets the timeline separator change kind for the new layout. The toolbar is hidden meanwhile —
-		// AppKit lays out its title area during the swap and reports conflicting constraints without the separators.
-		// Restore any transiently relocated sidebar items before reading/removing tracking separators.
-		updateToolbarForSidebarCollapseState(isCollapsed: false)
-		let trackingSeparators = removeTrackingSeparatorsFromToolbar()
-		let isToolbarVisible = window.toolbar?.isVisible ?? true
-		window.toolbar?.isVisible = false
+		window.toolbar = nil
 
+		magicPlusOverlayView.removeFromSuperview()
+		readingGeometryBeforeFocus = nil
+		layoutTransitionID = nil
 		detachSplitViewControllers()
 
 		let newSplitViewController: NSSplitViewController
@@ -1270,26 +1386,24 @@ private extension MainWindowController {
 		}
 		splitViewController = newSplitViewController
 		timelineLayout = layout
+		detailViewController.setIgnoresHorizontalSafeArea(layout == .standard)
 		if window.contentViewController !== mainWindowContentViewController {
 			window.contentViewController = mainWindowContentViewController
 		}
 		mainWindowContentViewController.splitViewController = newSplitViewController
+		installMagicPlusOverlay()
 		if window.frame != savedFrame && !window.styleMask.contains(.fullScreen) {
 			window.setFrame(savedFrame, display: false)
 		}
 
-		if let toolbar = window.toolbar {
-			for (identifier, index) in trackingSeparators {
-				toolbar.insertItem(withItemIdentifier: identifier, at: index)
-			}
-			toolbar.isVisible = isToolbarVisible
-		} else {
-			window.toolbar = makeToolbar()
-		}
+		// Rillink V1.0 uses quiet inline 44pt pane top bars integrated directly into the transparent titlebar
+		// instead of a native NSToolbar (eliminating floating toolbar pills and extra vertical chrome).
+		window.toolbar = nil
 
 		window.contentView?.layoutSubtreeIfNeeded()
 		applyRememberedGeometry()
 		sidebarSplitViewItem?.isCollapsed = isSidebarHidden
+		timelineContainerViewController.setSidebarCollapsed(isSidebarHidden)
 
 		if let firstResponderView, firstResponderView.window === window {
 			window.makeFirstResponder(firstResponderView)
@@ -1337,19 +1451,24 @@ private extension MainWindowController {
 
 		let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
 		sidebarItem.holdingPriority = NSLayoutConstraint.Priority(Self.sidebarHoldingPriority)
+		sidebarItem.minimumThickness = DesignTokens.Layout.sidebarMinWidth
+		sidebarItem.maximumThickness = DesignTokens.Layout.sidebarMaxWidth
+		sidebarItem.canCollapse = true
+		sidebarItem.titlebarSeparatorStyle = .none
 
 		let timelineItem = NSSplitViewItem(contentListWithViewController: timeline)
 		timelineItem.holdingPriority = NSLayoutConstraint.Priority(Self.timelineHoldingPriority)
 		timelineItem.minimumThickness = Self.timelineMinimumWidth
+		timelineItem.canCollapse = true
+		timelineItem.titlebarSeparatorStyle = .none
 		if #available(macOS 26.0, *) {
 			timelineItem.automaticallyAdjustsSafeAreaInsets = true
 		}
 
 		let detailItem = NSSplitViewItem(viewController: detail)
 		detailItem.minimumThickness = CGFloat(Self.detailViewMinimumWidth)
-		if #unavailable(macOS 26.0) {
-			detailItem.titlebarSeparatorStyle = .line
-		}
+		detailItem.canCollapse = true
+		detailItem.titlebarSeparatorStyle = .none
 
 		splitViewController.splitViewItems = [sidebarItem, timelineItem, detailItem]
 		sidebar.splitViewItem = sidebarItem
@@ -1424,6 +1543,378 @@ private extension MainWindowController {
 			return nil
 		}
 		return items[1]
+	}
+
+	var detailSplitViewItem: NSSplitViewItem? {
+		guard timelineLayout == .standard, let items = splitViewController?.splitViewItems, items.count >= 3 else {
+			return nil
+		}
+		return items[2]
+	}
+
+	// MARK: - Rillink Three-Mode Layout Engine
+
+	func applyLayoutMode(_ mode: MainWindowLayoutMode, animated: Bool) {
+		let previousMode = layoutMode
+		layoutMode = mode
+
+		guard timelineLayout == .standard,
+			  let splitView = splitViewController?.splitView,
+			  let sidebarItem = sidebarSplitViewItem,
+			  let timelineItem = timelineSplitViewItem,
+			  let detailItem = detailSplitViewItem else {
+			return
+		}
+
+		let duration = (mode == .focus || previousMode == .focus) ? Motion.spatial : Motion.layoutTransition
+		let shouldAnimate = animated && !Motion.reduceMotion
+		let isManagement = (mode == .management)
+		let isFocus = (mode == .focus)
+		if isFocus, previousMode == .reading, readingGeometryBeforeFocus == nil {
+			let sidebarWidth = sidebarItem.isCollapsed ? nil : splitView.arrangedSubviews[0].frame.width
+			let readerDividerPosition = splitView.arrangedSubviews[2].frame.minX - splitView.dividerThickness
+			readingGeometryBeforeFocus = (sidebarWidth, readerDividerPosition)
+		}
+		let readingGeometry = mode == .reading ? readingGeometryBeforeFocus : nil
+		let deferDividerPositions = previousMode == .focus || readingGeometry != nil
+		let collapseSidebar = isFocus || (readingGeometry != nil && readingGeometry?.sidebarWidth == nil)
+		let transitionID = UUID()
+		layoutTransitionID = transitionID
+
+		detailViewController?.setFocusMode(isFocus)
+		if isFocus {
+			magicPlusOverlayView.closeAll(animated: false)
+		}
+		magicPlusOverlayView.isHidden = isFocus
+
+		if previousMode != .management && mode == .management {
+			timelineContainerViewController?.flushDeferredReadRemovalsIfNeeded()
+		}
+
+		// When expanding out of Management mode, unhide detail view before animating so it glides in smoothly.
+		if !isManagement, let detailView = detailViewController?.view, detailView.isHidden {
+			detailView.alphaValue = shouldAnimate ? 0.0 : 1.0
+			detailView.isHidden = false
+		}
+
+		let finish: @Sendable @MainActor () -> Void = { [weak self] in
+			guard let self, self.layoutTransitionID == transitionID else {
+				return
+			}
+			if deferDividerPositions {
+				// AppKit restores collapsed panes' geometry during the animation. Position the
+				// dividers once the expanded panes have their final frames.
+				self.window?.contentView?.layoutSubtreeIfNeeded()
+				if let readingGeometry {
+					if let sidebarWidth = readingGeometry.sidebarWidth {
+						splitView.setPosition(sidebarWidth, ofDividerAt: 0)
+					}
+					let minimum = splitView.minPossiblePositionOfDivider(at: 1)
+					let maximum = splitView.maxPossiblePositionOfDivider(at: 1)
+					let dividerPosition = min(max(readingGeometry.readerDividerPosition, minimum), maximum)
+					splitView.setPosition(dividerPosition, ofDividerAt: 1)
+				} else {
+					self.applyPreferredDividerWidths(for: mode, in: splitView)
+				}
+			}
+			if isManagement {
+				self.detailViewController?.view.isHidden = true
+				self.detailViewController?.view.alphaValue = 1.0
+			}
+			if !isFocus {
+				self.readingGeometryBeforeFocus = nil
+			}
+			self.layoutTransitionID = nil
+			self.updateTimelineMinimumThicknessForToolbar()
+			self.timelineContainerViewController?.fitTimelineToVisibleWidth()
+		}
+
+		timelineContainerViewController?.setManagementMode(isManagement, animated: shouldAnimate)
+		if shouldAnimate {
+			Motion.animate(duration: duration, timingFunction: Motion.easeLayout, allowsImplicitAnimation: true, animations: {
+				sidebarItem.animator().isCollapsed = collapseSidebar
+				timelineItem.animator().isCollapsed = isFocus
+				detailItem.animator().isCollapsed = isManagement
+				self.detailViewController?.view.animator().alphaValue = isManagement ? 0.0 : 1.0
+				if !deferDividerPositions {
+					self.applyPreferredDividerWidths(for: mode, in: splitView.animator())
+				}
+			}, completion: finish)
+		} else {
+			sidebarItem.isCollapsed = collapseSidebar
+			timelineItem.isCollapsed = isFocus
+			detailItem.isCollapsed = isManagement
+			detailViewController?.view.alphaValue = 1.0
+			if !deferDividerPositions {
+				applyPreferredDividerWidths(for: mode, in: splitView)
+			}
+			finish()
+		}
+	}
+
+	func applyPreferredDividerWidths(for mode: MainWindowLayoutMode, in splitView: NSSplitView) {
+		let totalWidth = splitView.bounds.width
+		guard totalWidth > 400 else {
+			return
+		}
+		switch mode {
+		case .management:
+			splitView.setPosition(DesignTokens.Layout.sidebarManagementWidth, ofDividerAt: 0)
+		case .reading:
+			let sidebarW = DesignTokens.Layout.sidebarReadingWidth
+			let listW = DesignTokens.Layout.listReadingWidth
+			splitView.setPosition(sidebarW, ofDividerAt: 0)
+			if totalWidth - sidebarW - listW >= CGFloat(Self.detailViewMinimumWidth) {
+				splitView.setPosition(sidebarW + splitView.dividerThickness + listW, ofDividerAt: 1)
+			}
+		case .focus:
+			break
+		}
+	}
+
+	@objc func toggleSidebarPane(_ sender: Any?) {
+		guard let sidebarItem = sidebarSplitViewItem else {
+			return
+		}
+		if layoutMode == .focus {
+			applyLayoutMode(.reading, animated: true)
+			return
+		}
+		let shouldCollapse = !sidebarItem.isCollapsed
+		if !Motion.reduceMotion {
+			Motion.animate(duration: Motion.layoutTransition, timingFunction: Motion.easeLayout, allowsImplicitAnimation: true) {
+				sidebarItem.animator().isCollapsed = shouldCollapse
+			}
+		} else {
+			sidebarItem.isCollapsed = shouldCollapse
+		}
+		timelineContainerViewController?.setSidebarCollapsed(shouldCollapse)
+	}
+
+	func installMagicPlusOverlay() {
+		guard let hostView = timelineContainerViewController?.view else {
+			return
+		}
+		magicPlusOverlayView.contextProvider = { [weak self] in
+			guard let obj = self?.currentFeedOrFolder else {
+				return .general
+			}
+			if obj === SmartFeedsController.shared.inboxFeed {
+				return .inbox
+			}
+			if obj is Feed || obj is Folder {
+				return .subscriptions
+			}
+			return .general
+		}
+		magicPlusOverlayView.onAddSubscription = { [weak self] in
+			NSApp.sendAction(#selector(AppDelegate.showAddFeedWindow(_:)), to: nil, from: self)
+		}
+		magicPlusOverlayView.onNewFolder = { [weak self] in
+			NSApp.sendAction(#selector(AppDelegate.showAddFolderWindow(_:)), to: nil, from: self)
+		}
+		magicPlusOverlayView.onOpenNewsletterSetup = { [weak self] in
+			appDelegate.showPreferencesWindow(selectingTab: "Newsletters")
+			_ = self
+		}
+		magicPlusOverlayView.onDidSaveLink = { [weak self] _ in
+			self?.sidebarViewController?.gotoInbox(self)
+		}
+		magicPlusOverlayView.onCardVisibilityChanged = { [weak self] in
+			self?.currentTimelineViewController?.tableView?.refreshArticleHover()
+		}
+
+		magicPlusOverlayView.install(in: mainWindowContentViewController.view, anchoredTo: hostView)
+	}
+
+	func configureQuickFind() {
+		quickFindWindowController.onSelectResult = { [weak self] result in
+			guard let self else {
+				return
+			}
+			switch result {
+			case .smartFeed(let item):
+				self.sidebarViewController?.selectFeed(item)
+			case .feed(let feed):
+				self.sidebarViewController?.selectFeed(feed)
+			case .folder(let folder):
+				self.sidebarViewController?.selectFeed(folder)
+			case .article(let article):
+				if let feed = article.feed {
+					self.sidebarViewController?.selectFeed(feed)
+				}
+				self.currentTimelineViewController?.goToDeepLink(for: article.pathUserInfo)
+				self.applyLayoutMode(.reading, animated: true)
+			}
+		}
+	}
+
+	func installKeyboardMonitor() {
+		guard keyEventMonitor == nil else {
+			return
+		}
+		keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+			guard let self, let window = self.window, window.attachedSheet == nil else {
+				return event
+			}
+			if self.handleRillinkKeyEvent(event, in: window) {
+				return nil
+			}
+			return event
+		}
+	}
+
+	func handleEscape(isRepeat: Bool) -> Bool {
+		if let window, RillinkDropdownPresenter.shared.dismiss(ifPresentedIn: window) {
+			return true
+		}
+		if detailViewController?.closeTypographyPopover() == true {
+			return true
+		}
+		if detailViewController?.isFindBarVisible == true {
+			detailViewController?.hideFindBar()
+			return true
+		}
+		if magicPlusOverlayView.isExpanded {
+			magicPlusOverlayView.closeAll(animated: true)
+			return true
+		}
+		guard !isRepeat, let detailSplitViewItem else {
+			return false
+		}
+		if layoutMode == .focus {
+			applyLayoutMode(.reading, animated: true)
+			return true
+		}
+		// A rebuilt split view or a moved divider can expose the reader outside a mode transition.
+		let readerIsVisible = layoutTransitionID == nil && !detailSplitViewItem.isCollapsed && !detailSplitViewItem.viewController.view.isHidden
+		if layoutMode == .reading || readerIsVisible {
+			applyLayoutMode(.management, animated: true)
+			makeTimelineViewFirstResponder()
+			return true
+		}
+		return false
+	}
+
+	func handleRillinkKeyEvent(_ event: NSEvent, in window: NSWindow) -> Bool {
+		let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+		let eventWindow = event.window ?? NSApp.keyWindow
+		let isEscape = flags.isEmpty && event.keyCode == 53
+
+		guard eventWindow === window else {
+			if isEscape, let eventWindow {
+				return detailViewController?.closeTypographyPopover(in: eventWindow) == true
+			}
+			return false
+		}
+		if isEscape {
+			return handleEscape(isRepeat: event.isARepeat)
+		}
+		let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+
+		// Allow normal typing when focused in a text field / editor.
+		if window.firstResponder is NSTextView {
+			if flags == [.command] && chars == "k" {
+				showQuickFind(self)
+				return true
+			}
+			return false
+		}
+
+		// Command shortcuts (Section 5.5)
+		if flags == [.command] {
+			switch chars {
+			case "1": gotoInbox(self); return true
+			case "2": gotoNewsletter(self); return true
+			case "3": gotoAllUnread(self); return true
+			case "4": gotoAllArticles(self); return true
+			case "5": gotoStarred(self); return true
+			case "6": gotoTrash(self); return true
+			case "k": showQuickFind(self); return true
+			case "n": toggleMagicPlus(self); return true
+			case "f": showInReaderFind(self); return true
+			case "\\": toggleSidebarPane(self); return true
+			default: break
+			}
+		}
+
+		if flags == [.command, .shift] && chars == "f" {
+			toggleFocusMode(self)
+			return true
+		}
+
+		// Single-key shortcuts (no modifiers)
+		if flags.isEmpty {
+			switch event.keyCode {
+			case 36: // Return
+				if layoutMode == .management && oneSelectedArticle != nil {
+					enterReadingMode(self)
+					return true
+				}
+			case 124: // Right arrow: enter Reading mode from timeline in Management mode (Section 5.5)
+				if layoutMode == .management,
+				   oneSelectedArticle != nil,
+				   let responder = window.firstResponder as? NSView,
+				   let timelineView = currentTimelineViewController?.view,
+				   responder.isDescendant(of: timelineView) {
+					enterReadingMode(self)
+					return true
+				}
+			case 123: // Left arrow: return to Management from Reader focus (Section 5.5)
+				if let responder = window.firstResponder as? NSView,
+				   let detailView = detailViewController?.view,
+				   responder.isDescendant(of: detailView) {
+					if layoutMode == .focus {
+						applyLayoutMode(.reading, animated: true)
+						return true
+					}
+					if layoutMode == .reading {
+						applyLayoutMode(.management, animated: true)
+						currentTimelineViewController?.focus()
+						return true
+					}
+				}
+			case 51: // Backspace / Delete
+				if let selected = selectedArticles, !selected.isEmpty {
+					if selected.allSatisfy(\.isTrashedArticle) {
+						Task { @MainActor in
+							try? await TrashRetentionManager.shared.deletePermanently(selected)
+						}
+						return true
+					} else if selected.contains(where: \.canMoveToTrash) {
+						moveSelectedArticlesToTrash(self)
+						return true
+					}
+				}
+			default:
+				break
+			}
+
+			switch chars {
+			case "j":
+				currentTimelineViewController?.selectNextDown(self)
+				return true
+			case "k":
+				currentTimelineViewController?.selectNextUp(self)
+				return true
+			case "m":
+				toggleRead(self)
+				return true
+			case "e":
+				toggleStarred(self)
+				return true
+			case "u":
+				toggleReadArticlesFilter(self)
+				return true
+			case "/":
+				showQuickFind(self)
+				return true
+			default:
+				break
+			}
+		}
+
+		return false
 	}
 
 	var selectedArticles: [Article]? {
@@ -1514,8 +2005,9 @@ private extension MainWindowController {
 			if sidebarWidth > 0 {
 				splitView.setPosition(sidebarWidth, ofDividerAt: 0)
 			}
-			// A zero timeline width means the standard layout has never been laid out — leave it to the holding priorities.
-			if timelineWidth > 0 {
+			// Only position the second divider when the reader pane is active (3-pane Reading mode).
+			// In 2-pane Management mode, moving divider 1 would uncollapse the detail pane out of sync with `layoutMode`.
+			if timelineWidth > 0 && layoutMode == .reading {
 				let secondDividerPosition = sidebarWidth > 0 ? sidebarWidth + splitView.dividerThickness + timelineWidth : timelineWidth
 				splitView.setPosition(secondDividerPosition, ofDividerAt: 1)
 			}
@@ -1852,6 +2344,7 @@ private extension MainWindowController {
 			let localizedLabel = NSLocalizedString("Search: %@", comment: "Search")
 			window?.title = NSString.localizedStringWithFormat(localizedLabel as NSString, searchString ?? "") as String
 			window?.subtitle = ""
+			detailViewController?.setCollectionTitle(NSLocalizedString("Search Results", comment: "Search Results header"))
 			return
 		}
 
@@ -1868,11 +2361,14 @@ private extension MainWindowController {
 		guard let selectedObjects = selectedObjectsInSidebar(), selectedObjects.count > 0 else {
 			window?.title = appName
 			setSubtitle(AccountManager.shared.unreadCount)
+			detailViewController?.setCollectionTitle(NSLocalizedString("All Articles", comment: "Default timeline title"))
 			return
 		}
 
 		guard selectedObjects.count == 1 else {
-			window?.title = NSLocalizedString("Multiple", comment: "Multiple")
+			let multipleTitle = NSLocalizedString("Multiple", comment: "Multiple")
+			window?.title = multipleTitle
+			detailViewController?.setCollectionTitle(multipleTitle)
 			let unreadCount = selectedObjects.reduce(0, { result, selectedObject in
 				if let unreadCountProvider = selectedObject as? UnreadCountProvider {
 					return result + unreadCountProvider.unreadCount
@@ -1887,6 +2383,7 @@ private extension MainWindowController {
 
 		if let displayNameProvider = currentFeedOrFolder as? DisplayNameProvider {
 			window?.title = displayNameProvider.nameForDisplay
+			detailViewController?.setCollectionTitle(displayNameProvider.nameForDisplay)
 			if let unreadCountProvider = currentFeedOrFolder as? UnreadCountProvider {
 				setSubtitle(unreadCountProvider.unreadCount)
 			}
@@ -1906,8 +2403,15 @@ private extension MainWindowController {
 			rememberedStandardLayoutWidths = state.splitViewWidths
 		}
 		rememberedColumnLayoutTimelineHeight = state.columnLayoutTimelineHeight
+
+		// Synchronize `layoutMode` (and TimelineHeaderView / DetailView visibility) with the restored
+		// 2-pane vs 3-pane geometry so launching directly into 3-pane mode never shows Management-mode header metrics.
+		let restoredDetailVisible = (state.splitViewWidths.count == 3 && state.splitViewWidths[2] > 100)
+		let targetMode: MainWindowLayoutMode = restoredDetailVisible ? .reading : .management
+		applyLayoutMode(targetMode, animated: false)
 		applyRememberedGeometry()
 		sidebarSplitViewItem?.isCollapsed = state.isSidebarHidden
+		timelineContainerViewController?.setSidebarCollapsed(state.isSidebarHidden)
 	}
 
 	/// Restore main window split view using legacy state restoration data.
@@ -1932,6 +2436,8 @@ private extension MainWindowController {
 		}
 
 		rememberedStandardLayoutWidths = widths
+		let restoredDetailVisible = widths[2] > 100
+		applyLayoutMode(restoredDetailVisible ? .reading : .management, animated: false)
 		applyRememberedGeometry()
 
 		let isSidebarHidden = state[UserInfoKey.isSidebarHidden] as? Bool ?? false
@@ -1939,6 +2445,7 @@ private extension MainWindowController {
 		if !(sidebarSplitViewItem?.isCollapsed ?? false) && isSidebarHidden {
 			sidebarSplitViewItem?.isCollapsed = true
 		}
+		timelineContainerViewController?.setSidebarCollapsed(sidebarSplitViewItem?.isCollapsed ?? false)
 	}
 
 	func buildToolbarButton(_ itemIdentifier: NSToolbarItem.Identifier, _ title: String, _ image: NSImage, _ selector: String) -> NSToolbarItem {
@@ -2015,10 +2522,15 @@ private extension MainWindowController {
 			}
 			let isCollapsed = change.newValue ?? false
 			Task { @MainActor [weak self] in
-				self?.updateToolbarForSidebarCollapseState(isCollapsed: isCollapsed)
-				self?.updateTimelineMinimumThicknessForToolbar(didToggleSidebarCollapse: true)
+				guard let self, self.sidebarSplitViewItem?.isCollapsed == isCollapsed else {
+					return
+				}
+				self.timelineContainerViewController?.setSidebarCollapsed(isCollapsed)
+				self.updateToolbarForSidebarCollapseState(isCollapsed: isCollapsed)
+				self.updateTimelineMinimumThicknessForToolbar(didToggleSidebarCollapse: true)
 			}
 		}
+		timelineContainerViewController?.setSidebarCollapsed(sidebarSplitViewItem?.isCollapsed ?? false)
 		updateToolbarForSidebarCollapseState(isCollapsed: sidebarSplitViewItem?.isCollapsed ?? false)
 		updateTimelineMinimumThicknessForToolbar()
 		updateStatusBarSidebarDivider()
@@ -2161,6 +2673,7 @@ private extension MainWindowController {
 	/// traffic lights + toggle-sidebar button move into the timeline's titlebar area.
 	func updateTimelineMinimumThicknessForToolbar(didToggleSidebarCollapse: Bool = false) {
 		guard timelineLayout == .standard,
+			  layoutMode != .focus, layoutTransitionID == nil,
 			  !isUpdatingTimelineMinimumThickness,
 			  let splitView = splitViewController?.splitView,
 			  let sidebarItem = sidebarSplitViewItem,
@@ -2229,6 +2742,7 @@ private extension MainWindowController {
 
 	func alignCollapsedTimelineDividerIfNeeded() {
 		guard timelineLayout == .standard,
+			  layoutMode != .focus, layoutTransitionID == nil,
 			  let splitView = splitViewController?.splitView,
 			  let sidebarItem = sidebarSplitViewItem,
 			  sidebarItem.isCollapsed,
@@ -2245,6 +2759,7 @@ private extension MainWindowController {
 
 	func restoreExpandedTimelineWidthIfNeeded(_ savedWidth: CGFloat) {
 		guard timelineLayout == .standard,
+			  layoutMode != .focus, layoutTransitionID == nil,
 			  let splitView = splitViewController?.splitView,
 			  let sidebarItem = sidebarSplitViewItem,
 			  !sidebarItem.isCollapsed,

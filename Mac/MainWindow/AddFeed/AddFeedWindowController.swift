@@ -30,6 +30,7 @@ final class AddFeedWindowController: NSWindowController {
 	private var initialFolder: Folder?
 	private weak var delegate: AddFeedWindowControllerDelegate?
 	private var folderTreeController: TreeController!
+	private(set) var isFindingFeed = false
 
 	private var userEnteredTitle: String? {
 		var s = nameTextField.stringValue
@@ -60,6 +61,8 @@ final class AddFeedWindowController: NSWindowController {
 	}
 
 	override func windowDidLoad() {
+		super.windowDidLoad()
+		styleForm()
 		if let urlString = urlString {
 			urlTextField.stringValue = urlString
 		}
@@ -82,6 +85,58 @@ final class AddFeedWindowController: NSWindowController {
 		}
 
 		updateUI()
+	}
+
+	func showFindingFeed(url: URL) {
+		guard let window, let existingContent = window.contentView else {
+			return
+		}
+		isFindingFeed = true
+		window.makeFirstResponder(nil)
+
+		let indicator = NSProgressIndicator()
+		indicator.style = .spinning
+		indicator.controlSize = .small
+		indicator.isIndeterminate = true
+		let badge = makeBadge(containing: indicator)
+
+		let title = NSTextField(labelWithString: NSLocalizedString("Finding feed…", comment: "Feed finder"))
+		title.font = DesignTokens.Typography.compactTitle
+		title.textColor = DesignTokens.Colors.textPrimary
+		let address = NSTextField(labelWithString: url.host(percentEncoded: false) ?? url.absoluteString)
+		address.font = DesignTokens.Typography.listMeta
+		address.textColor = DesignTokens.Colors.textSecondary
+		address.lineBreakMode = .byTruncatingMiddle
+		address.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+		let labels = NSStackView(views: [title, address])
+		labels.orientation = .vertical
+		labels.alignment = .leading
+		labels.spacing = 4
+
+		let row = NSStackView(views: [badge, labels])
+		row.translatesAutoresizingMaskIntoConstraints = false
+		row.orientation = .horizontal
+		row.alignment = .centerY
+		row.spacing = 12
+		let card = RillinkFloatingCardView(cornerRadius: DesignTokens.Layout.popoverCornerRadius)
+		card.translatesAutoresizingMaskIntoConstraints = false
+		card.contentContainer.addSubview(row)
+		let surface = DynamicSurfaceView(color: DesignTokens.Colors.surfaceCanvas)
+		let size = NSSize(width: existingContent.bounds.width, height: 120)
+		surface.frame = NSRect(origin: .zero, size: size)
+		surface.addSubview(card)
+		NSLayoutConstraint.activate([
+			card.topAnchor.constraint(equalTo: surface.topAnchor, constant: 20),
+			card.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 20),
+			card.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -20),
+			card.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -20),
+			row.leadingAnchor.constraint(equalTo: card.contentContainer.leadingAnchor, constant: 16),
+			row.trailingAnchor.constraint(equalTo: card.contentContainer.trailingAnchor, constant: -16),
+			row.centerYAnchor.constraint(equalTo: card.contentContainer.centerYAnchor)
+		])
+		window.contentView = surface
+		window.setContentSize(size)
+		indicator.startAnimation(nil)
 	}
 
     // MARK: Actions
@@ -127,6 +182,63 @@ final class AddFeedWindowController: NSWindowController {
 }
 
 private extension AddFeedWindowController {
+
+	func styleForm() {
+		guard let contentView = window?.contentView else {
+			return
+		}
+		for label in contentView.subviews.compactMap({ $0 as? NSTextField }) where !label.isEditable {
+			label.font = DesignTokens.Typography.controlLabel
+			label.textColor = DesignTokens.Colors.textSecondary
+		}
+		for field in [urlTextField, nameTextField].compactMap({ $0 }) {
+			field.bezelStyle = .roundedBezel
+			field.textColor = DesignTokens.Colors.textPrimary
+			field.backgroundColor = DesignTokens.Colors.surfaceListPane
+			field.focusRingType = .default
+		}
+		addButton.bezelColor = DesignTokens.Colors.accentAction
+		if #available(macOS 26.0, *) {
+			addButton.tintProminence = .primary
+		}
+
+		let icon = NSImageView()
+		icon.image = NSImage(systemSymbolName: "dot.radiowaves.up.forward", accessibilityDescription: nil)?
+			.withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
+		icon.contentTintColor = DesignTokens.Colors.accentAction
+		let badge = makeBadge(containing: icon)
+		let title = NSTextField(labelWithString: NSLocalizedString("Add Subscription", comment: "Add RSS subscription sheet title"))
+		title.font = DesignTokens.Typography.compactTitle
+		title.textColor = DesignTokens.Colors.textPrimary
+		let header = NSStackView(views: [badge, title])
+		header.translatesAutoresizingMaskIntoConstraints = false
+		header.orientation = .horizontal
+		header.alignment = .centerY
+		header.spacing = 10
+		contentView.addSubview(header)
+		NSLayoutConstraint.activate([
+			header.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 20),
+			header.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+			header.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -20)
+		])
+	}
+
+	func makeBadge(containing icon: NSView) -> NSView {
+		let badge = DynamicSurfaceView(color: DesignTokens.Colors.accentActionSoft)
+		badge.translatesAutoresizingMaskIntoConstraints = false
+		badge.layer?.cornerRadius = DesignTokens.Layout.selectionCornerRadius
+		icon.translatesAutoresizingMaskIntoConstraints = false
+		badge.addSubview(icon)
+		NSLayoutConstraint.activate([
+			badge.widthAnchor.constraint(equalToConstant: 34),
+			badge.heightAnchor.constraint(equalToConstant: 34),
+			icon.widthAnchor.constraint(equalToConstant: 18),
+			icon.heightAnchor.constraint(equalToConstant: 18),
+			icon.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
+			icon.centerYAnchor.constraint(equalTo: badge.centerYAnchor)
+		])
+		return badge
+	}
 
 	private func updateUI() {
 		addButton.isEnabled = urlTextField.stringValue.mayBeURL && selectedContainer() != nil

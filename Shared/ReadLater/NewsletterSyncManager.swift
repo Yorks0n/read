@@ -68,6 +68,7 @@ extension Notification.Name {
 			}
 			UserDefaults.standard.set(data, forKey: Self.configDefaultsKey)
 			NSUbiquitousKeyValueStore.default.set(data, forKey: Self.configDefaultsKey)
+			NotificationCenter.default.post(name: .newsletterConfigurationDidSync, object: self)
 		}
 	}
 
@@ -133,6 +134,16 @@ extension Notification.Name {
 			return
 		}
 		try? CredentialsManager.removeCredentials(type: .imapAppPassword, server: cfg.host, username: cfg.username, synchronizable: true)
+	}
+
+	/// Disconnects IMAP email configuration and removes stored App Password without touching the mail server.
+	func disconnectMailbox() {
+		let previous = self.config
+		removeAppPassword(for: previous)
+		resetSyncCursor(clearDismissedIDs: false)
+		self.config = IMAPNewsletterConfig()
+		lastSyncDate = nil
+		lastSyncedCount = 0
 	}
 
 	// MARK: - Deleted Newsletter Tracking (Reader-Only, Never Modifies Server Mail)

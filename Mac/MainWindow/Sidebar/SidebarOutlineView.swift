@@ -17,34 +17,50 @@ final class SidebarOutlineView: NSOutlineView {
 	// MARK: NSTableView
 
 	override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
-
-		// Don’t allow the pseudo-feeds at the top level to be indented.
-
 		var frame = super.frameOfCell(atColumn: column, row: row)
-		frame.origin.x += 4.0
-		frame.size.width -= 4.0
+		let horizontalPad: CGFloat = 20.0
 
-		let node = item(atRow: row) as! Node
-		guard let parentNode = node.parent, parentNode.isRoot else {
-			return frame
-		}
-		guard node.representedObject is PseudoFeed else {
+		guard let node = item(atRow: row) as? Node else {
 			return frame
 		}
 
-		frame.origin.x -= indentationPerLevel
-		frame.size.width += indentationPerLevel
+		// Group headers (`RILLINK`, `SUBSCRIPTIONS`) and top-level smart feeds align cleanly to 20pt left/right rail
+		// (10pt outer margin + 10pt inner pill padding, matching the web prototype `.sidebar-scroll` + `.nav-item`).
+		if node.isGroupItem || node.representedObject is PseudoFeed {
+			frame.origin.x = horizontalPad
+			frame.size.width = max(0, bounds.width - horizontalPad * 2.0)
+			return frame
+		}
+
+		// Nested feeds & folders under Accounts: keep 20pt base left rail + clean indentation per folder depth.
+		let level = max(0, self.level(forRow: row) - 1)
+		let leading = horizontalPad + CGFloat(level) * 14.0
+		frame.origin.x = leading
+		frame.size.width = max(0, bounds.width - leading - horizontalPad)
 		return frame
+	}
+
+	override func frameOfOutlineCell(atRow row: Int) -> NSRect {
+		guard let node = item(atRow: row) as? Node else {
+			return .zero
+		}
+		if node.isGroupItem || node.representedObject is PseudoFeed {
+			return .zero
+		}
+		var rect = super.frameOfOutlineCell(atRow: row)
+		if rect.width > 0 {
+			let level = max(0, self.level(forRow: row) - 1)
+			rect.origin.x = 6.0 + CGFloat(level) * 14.0
+		}
+		return rect
 	}
 
 	// MARK: NSResponder
 
 	override func keyDown(with event: NSEvent) {
-
 		if keyboardDelegate?.keydown(event, in: self) ?? false {
 			return
 		}
-
 		super.keyDown(with: event)
 	}
 }

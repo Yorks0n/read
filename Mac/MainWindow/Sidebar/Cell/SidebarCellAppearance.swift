@@ -11,22 +11,22 @@ import AppKit
 struct SidebarCellAppearance: Equatable {
 
 	let imageSize: CGSize
-	let imageMarginRight: CGFloat = 4.0
+	let imageMarginRight: CGFloat = 10.0
 	let unreadCountMarginLeft: CGFloat = 10.0
 	let textFieldFontSize: CGFloat
 	let textFieldFont: NSFont
 
-	private static let smallFontSize: CGFloat = 11
-	private static let mediumFontSize: CGFloat = 13
-	private static let largeFontSize: CGFloat = 15
-	private static let extraLargeFontSize: CGFloat = 17
-	private static let extraExtraLargeFontSize: CGFloat = 20
+	private static let smallFontSize: CGFloat = 12.5
+	private static let mediumFontSize: CGFloat = 14.0
+	private static let largeFontSize: CGFloat = 15.5
+	private static let extraLargeFontSize: CGFloat = 17.5
+	private static let extraExtraLargeFontSize: CGFloat = 20.0
 
-	private static let smallImageSize = CGSize(width: 16, height: 16)
-	private static let mediumImageSize = CGSize(width: 19, height: 19)
-	private static let largeImageSize = CGSize(width: 22, height: 22)
-	private static let extraLargeImageSize = CGSize(width: 25, height: 25)
-	private static let extraExtraLargeImageSize = CGSize(width: 28, height: 28)
+	private static let smallImageSize = CGSize(width: 15, height: 15)
+	private static let mediumImageSize = CGSize(width: 17, height: 17)
+	private static let largeImageSize = CGSize(width: 19, height: 19)
+	private static let extraLargeImageSize = CGSize(width: 22, height: 22)
+	private static let extraExtraLargeImageSize = CGSize(width: 25, height: 25)
 
 	/// `systemRowSizeStyle` is used only when `textSize` is `.system`.
 	init(textSize: SidebarTextSize, systemRowSizeStyle: NSTableView.RowSizeStyle) {

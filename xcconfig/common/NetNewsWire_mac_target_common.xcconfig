@@ -1,7 +1,7 @@
 #include "./NetNewsWire_version.xcconfig"
 
 // High Level Settings common to both the Mac application and any extensions we bundle with it
-MARKETING_VERSION = 7.3.1
+MARKETING_VERSION = 0.3.1
 
 APP_GROUP_ID = $(DEVELOPMENT_TEAM).$(ORGANIZATION_IDENTIFIER).Rillink$(APP_GROUP_SUFFIX)
 

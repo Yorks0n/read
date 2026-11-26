@@ -84,6 +84,31 @@ struct IMAPNewsletterSettingsView: View {
 		Form {
 			// MARK: - Read Later Section
 			Section {
+				#if os(macOS)
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Default Account", comment: "Read later target account picker"),
+					selection: $selectedTargetAccountID,
+					options: [
+						.init(value: Self.automaticAccountTag, title: NSLocalizedString("Automatic (Prefer iCloud)", comment: "Automatic target account"))
+					] + eligibleAccounts.enumerated().map { idx, account in
+						.init(value: account.accountID, title: account.nameForDisplay, isSeparatorBefore: idx == 0)
+					}
+				)
+				.onChange(of: selectedTargetAccountID) { _, newValue in
+					ReadLaterManager.shared.preferredTargetAccountID = (newValue == Self.automaticAccountTag) ? nil : newValue
+					statusMessage = NSLocalizedString("Read Later account preference saved.", comment: "Read later account saved")
+				}
+
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Default Extraction Mode", comment: "Read later extraction mode picker"),
+					selection: $defaultExtractionMode,
+					options: ReadLaterExtractionPreference.allCases.map { .init(value: $0, title: $0.displayName) }
+				)
+				.onChange(of: defaultExtractionMode) { _, newValue in
+					ReadLaterManager.shared.defaultExtractionPreference = newValue
+					statusMessage = NSLocalizedString("Default extraction mode updated and synced via iCloud.", comment: "Extraction mode saved")
+				}
+				#else
 				Picker(NSLocalizedString("Default Account", comment: "Read later target account picker"), selection: $selectedTargetAccountID) {
 					Text(NSLocalizedString("Automatic (Prefer iCloud)", comment: "Automatic target account")).tag(Self.automaticAccountTag)
 					ForEach(eligibleAccounts, id: \.accountID) { account in
@@ -104,6 +129,7 @@ struct IMAPNewsletterSettingsView: View {
 					ReadLaterManager.shared.defaultExtractionPreference = newValue
 					statusMessage = NSLocalizedString("Default extraction mode updated and synced via iCloud.", comment: "Extraction mode saved")
 				}
+				#endif
 
 				Toggle(NSLocalizedString("Auto-Fill URL from Clipboard", comment: "Clipboard auto fill toggle"), isOn: $autoFillClipboardURL)
 					.onChange(of: autoFillClipboardURL) { _, newValue in
@@ -122,6 +148,19 @@ struct IMAPNewsletterSettingsView: View {
 						persistConfigSilently()
 					}
 
+				#if os(macOS)
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Mail Provider Preset", comment: "IMAP provider preset picker"),
+					selection: $selectedPreset,
+					options: IMAPServerPreset.allCases.map { .init(value: $0, title: $0.displayName) }
+				)
+				.onChange(of: selectedPreset) { _, preset in
+					if let presetHost = preset.host {
+						host = presetHost
+						portText = String(preset.port)
+					}
+				}
+				#else
 				Picker(NSLocalizedString("Mail Provider Preset", comment: "IMAP provider preset picker"), selection: $selectedPreset) {
 					ForEach(IMAPServerPreset.allCases) { preset in
 						Text(preset.displayName).tag(preset)
@@ -133,6 +172,7 @@ struct IMAPNewsletterSettingsView: View {
 						portText = String(preset.port)
 					}
 				}
+				#endif
 
 				TextField(NSLocalizedString("IMAP Server", comment: "IMAP host"), text: $host)
 					#if os(iOS)
@@ -202,13 +242,40 @@ struct IMAPNewsletterSettingsView: View {
 					#endif
 
 				if !availableMailboxes.isEmpty {
+					#if os(macOS)
+					RillinkSettingsDropdown(
+						label: NSLocalizedString("Choose Mailbox", comment: "Mailbox picker"),
+						selection: $mailbox,
+						options: availableMailboxes.map { .init(value: $0, title: $0) }
+					)
+					#else
 					Picker(NSLocalizedString("Choose Mailbox", comment: "Mailbox picker"), selection: $mailbox) {
 						ForEach(availableMailboxes, id: \.self) { name in
 							Text(name).tag(name)
 						}
 					}
+					#endif
 				}
 
+				#if os(macOS)
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Sync Period", comment: "IMAP sync period picker"),
+					selection: $syncPeriod,
+					options: IMAPSyncPeriod.allCases.map { .init(value: $0, title: $0.displayName) }
+				)
+				.onChange(of: syncPeriod) { _, _ in
+					persistConfigSilently()
+				}
+
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Max Messages per Sync", comment: "IMAP max messages picker"),
+					selection: $maxMessagesPerSync,
+					options: Self.maxMessagesChoices.map { .init(value: $0, title: "\($0)") }
+				)
+				.onChange(of: maxMessagesPerSync) { _, _ in
+					persistConfigSilently()
+				}
+				#else
 				Picker(NSLocalizedString("Sync Period", comment: "IMAP sync period picker"), selection: $syncPeriod) {
 					ForEach(IMAPSyncPeriod.allCases) { period in
 						Text(period.displayName).tag(period)
@@ -226,6 +293,7 @@ struct IMAPNewsletterSettingsView: View {
 				.onChange(of: maxMessagesPerSync) { _, _ in
 					persistConfigSilently()
 				}
+				#endif
 
 				Toggle(NSLocalizedString("Auto-Sync When Refreshing Feeds", comment: "Auto sync newsletters toggle"), isOn: $autoSyncOnRefresh)
 					.onChange(of: autoSyncOnRefresh) { _, _ in
@@ -296,12 +364,43 @@ struct IMAPNewsletterSettingsView: View {
 					Spacer(minLength: 8)
 					actionFeedbackView(syncFeedback, isLoading: isSyncing)
 				}
+
+				if isEnabled || !username.isEmpty {
+					Button(role: .destructive) {
+						NewsletterSyncManager.shared.disconnectMailbox()
+						isEnabled = false
+						username = ""
+						appPassword = ""
+						recipientFilter = ""
+						mailbox = "INBOX"
+						lastSyncDate = nil
+						lastSyncedCount = 0
+						availableMailboxes = []
+						statusMessage = NSLocalizedString("Mailbox removed. The Newsletter section has been hidden without modifying emails on your server.", comment: "Mailbox removed status")
+					} label: {
+						Label(NSLocalizedString("Remove Connected Mailbox", comment: "Remove mailbox button"), systemImage: "envelope.badge.minus")
+					}
+					#if os(iOS)
+					.buttonStyle(.borderless)
+					#endif
+				}
 			} header: {
 				Text(NSLocalizedString("Mail Actions", comment: "IMAP actions section"))
 			}
 
 			// MARK: - Trash & Expiration
 			Section {
+				#if os(macOS)
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Auto-Delete Trash After", comment: "Trash retention picker"),
+					selection: $trashRetentionPeriod,
+					options: TrashRetentionPeriod.allCases.map { .init(value: $0, title: $0.displayName) }
+				)
+				.onChange(of: trashRetentionPeriod) { _, newValue in
+					TrashRetentionManager.shared.retentionPeriod = newValue
+					statusMessage = NSLocalizedString("Trash expiration updated and synced via iCloud.", comment: "Trash retention saved")
+				}
+				#else
 				Picker(NSLocalizedString("Auto-Delete Trash After", comment: "Trash retention picker"), selection: $trashRetentionPeriod) {
 					ForEach(TrashRetentionPeriod.allCases) { period in
 						Text(period.displayName).tag(period)
@@ -311,6 +410,7 @@ struct IMAPNewsletterSettingsView: View {
 					TrashRetentionManager.shared.retentionPeriod = newValue
 					statusMessage = NSLocalizedString("Trash expiration updated and synced via iCloud.", comment: "Trash retention saved")
 				}
+				#endif
 
 				Button {
 					purgeExpiredTrashNow()

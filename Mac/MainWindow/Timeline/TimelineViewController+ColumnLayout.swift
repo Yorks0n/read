@@ -45,7 +45,7 @@ extension TimelineViewController {
 		guard let tableColumn, let column = TimelineColumn(identifier: tableColumn.identifier) else {
 			return nil
 		}
-		let article = articles.articleAtRow(row)
+		let article = article(atTableRow: row)
 		let identifier = tableColumn.identifier
 		let isUnread = article.map { !$0.status.read } ?? false
 		let textFont = isUnread ? boldColumnFont : columnFont

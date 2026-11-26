@@ -75,9 +75,14 @@ struct Assets {
 		static let swipeMarkStarred = RSImage(systemSymbolName: "star.fill", accessibilityDescription: "Star")!
 		static let swipeMarkRead = RSImage(systemSymbolName: "circle", accessibilityDescription: "Mark Read")!
 		static let swipeMarkUnread = RSImage(systemSymbolName: "largecircle.fill.circle", accessibilityDescription: "Mark Unread")!
-		static let mainFolder = IconImage(folder, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.primaryAccent)
-		static let todayFeed = IconImage(RSImage(symbol: "sun.max.fill")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: NSColor.orange)
-		static let unreadFeed = IconImage(RSImage(symbol: "largecircle.fill.circle")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.primaryAccent)
+		static let mainFolder = IconImage(folder, isSymbol: true, isBackgroundSuppressed: true, preferredColor: DesignTokens.Colors.textMetadata)
+		static let todayFeed = IconImage(RSImage(symbol: "sun.max.fill")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: DesignTokens.Colors.semanticUnread)
+		static let inboxFeed = IconImage(RSImage(symbol: "tray")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: DesignTokens.Colors.semanticInbox)
+		static let newsletterFeed = IconImage(RSImage(symbol: "envelope")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: DesignTokens.Colors.semanticNewsletter)
+		static let unreadFeed = IconImage(RSImage(symbol: "smallcircle.filled.circle")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: DesignTokens.Colors.semanticUnread)
+		static let allArticlesFeed = IconImage(RSImage(symbol: "text.alignleft")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: DesignTokens.Colors.semanticAll)
+		static let archiveFeed = IconImage(RSImage(symbol: "archivebox")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: DesignTokens.Colors.semanticArchive)
+		static let trashFeed = IconImage(RSImage(symbol: "trash")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: DesignTokens.Colors.semanticTrash)
 
 #else // iOS
 		static var accountLocalPadImage: RSImage { RSImage(named: "accountLocalPad")! }

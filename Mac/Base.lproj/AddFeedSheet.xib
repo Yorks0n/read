@@ -19,14 +19,14 @@
         <window title="Add Feed" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" releasedWhenClosed="NO" visibleAtLaunch="NO" animationBehavior="default" id="QvC-M9-y7g" userLabel="Add Feed">
             <windowStyleMask key="styleMask" titled="YES" closable="YES" miniaturizable="YES"/>
             <windowPositionMask key="initialPositionMask" leftStrut="YES" rightStrut="YES" topStrut="YES" bottomStrut="YES"/>
-            <rect key="contentRect" x="196" y="240" width="480" height="217"/>
+            <rect key="contentRect" x="196" y="240" width="480" height="228"/>
             <rect key="screenRect" x="0.0" y="0.0" width="2560" height="1409"/>
-            <view key="contentView" id="EiT-Mj-1SZ">
-                <rect key="frame" x="0.0" y="0.0" width="480" height="225"/>
+            <view key="contentView" id="EiT-Mj-1SZ" customClass="DynamicSurfaceView" customModule="NetNewsWire" customModuleProvider="target">
+                <rect key="frame" x="0.0" y="0.0" width="480" height="228"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
                     <textField focusRingType="none" horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="hVI-F6-nNT">
-                        <rect key="frame" x="33" y="189" width="35" height="16"/>
+                        <rect key="frame" x="33" y="137" width="35" height="16"/>
                         <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" sendsActionOnEndEditing="YES" alignment="right" title="URL:" id="8jE-9v-BT2">
                             <font key="font" metaFont="systemBold"/>
                             <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
@@ -34,12 +34,12 @@
                         </textFieldCell>
                     </textField>
                     <textField focusRingType="none" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="gbr-mI-Uzj" userLabel="URL Text Field">
-                        <rect key="frame" x="74" y="132" width="386" height="73"/>
+                        <rect key="frame" x="74" y="132" width="386" height="26"/>
                         <constraints>
-                            <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="386" id="Wfx-Jk-wQ0"/>
-                            <constraint firstAttribute="height" relation="greaterThanOrEqual" constant="73" id="x84-xj-BzJ"/>
+                            <constraint firstAttribute="width" relation="greaterThanOrEqual" constant="350" id="Wfx-Jk-wQ0"/>
+                            <constraint firstAttribute="height" relation="greaterThanOrEqual" constant="26" id="x84-xj-BzJ"/>
                         </constraints>
-                        <textFieldCell key="cell" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" drawsBackground="YES" id="ii4-o2-5dG">
+                        <textFieldCell key="cell" scrollable="YES" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" drawsBackground="YES" usesSingleLineMode="YES" id="ii4-o2-5dG">
                             <font key="font" metaFont="system"/>
                             <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                             <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
@@ -134,7 +134,7 @@ DQ
                     <constraint firstItem="dtI-Hu-rFb" firstAttribute="baseline" secondItem="QcY-PB-8Y0" secondAttribute="baseline" id="N0d-Gq-W3N"/>
                     <constraint firstItem="QcY-PB-8Y0" firstAttribute="baseline" secondItem="hXq-IS-19x" secondAttribute="baseline" id="NHx-Rg-S5w"/>
                     <constraint firstItem="6vt-DL-mVR" firstAttribute="top" secondItem="TzV-3k-fXd" secondAttribute="bottom" constant="10" id="Sjo-Bv-alZ"/>
-                    <constraint firstItem="gbr-mI-Uzj" firstAttribute="top" secondItem="EiT-Mj-1SZ" secondAttribute="top" constant="20" id="UJ4-H3-NeY"/>
+                    <constraint firstItem="gbr-mI-Uzj" firstAttribute="top" secondItem="EiT-Mj-1SZ" secondAttribute="top" constant="70" id="UJ4-H3-NeY"/>
                     <constraint firstAttribute="trailing" secondItem="gbr-mI-Uzj" secondAttribute="trailing" constant="20" id="VvV-SJ-xmu"/>
                     <constraint firstItem="gbr-mI-Uzj" firstAttribute="leading" secondItem="6vt-DL-mVR" secondAttribute="leading" id="Vwf-fS-9Rm"/>
                     <constraint firstItem="QcY-PB-8Y0" firstAttribute="top" secondItem="6vt-DL-mVR" secondAttribute="bottom" constant="20" id="ZJN-wW-th6"/>
@@ -143,7 +143,7 @@ DQ
                     <constraint firstItem="sM9-DX-M0c" firstAttribute="trailing" secondItem="hVI-F6-nNT" secondAttribute="trailing" id="hsV-Xx-H8w"/>
                     <constraint firstItem="dNV-oD-vzR" firstAttribute="trailing" secondItem="hVI-F6-nNT" secondAttribute="trailing" id="jBr-jI-iAA"/>
                     <constraint firstAttribute="trailing" secondItem="dtI-Hu-rFb" secondAttribute="trailing" constant="20" symbolic="YES" id="kEo-af-SUe"/>
-                    <constraint firstItem="hVI-F6-nNT" firstAttribute="top" secondItem="EiT-Mj-1SZ" secondAttribute="top" constant="20" id="snx-zv-pyP"/>
+                    <constraint firstItem="hVI-F6-nNT" firstAttribute="centerY" secondItem="gbr-mI-Uzj" secondAttribute="centerY" id="snx-zv-pyP"/>
                     <constraint firstAttribute="trailing" secondItem="6vt-DL-mVR" secondAttribute="trailing" constant="20" id="suO-dd-E0b"/>
                     <constraint firstItem="TzV-3k-fXd" firstAttribute="leading" secondItem="gbr-mI-Uzj" secondAttribute="leading" id="u0I-XC-ML2"/>
                     <constraint firstItem="dNV-oD-vzR" firstAttribute="leading" secondItem="EiT-Mj-1SZ" secondAttribute="leading" constant="20" symbolic="YES" id="vee-7b-pH8"/>

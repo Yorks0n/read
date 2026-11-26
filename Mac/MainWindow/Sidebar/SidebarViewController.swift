@@ -83,9 +83,15 @@ extension Notification.Name {
 	}
 
 	private static let rowViewIdentifier = NSUserInterfaceItemIdentifier(rawValue: "sidebarRow")
-	private static let extraLargeRowHeight: CGFloat = 36
-	private static let extraExtraLargeRowHeight: CGFloat = 42
+	private static let defaultRowHeight: CGFloat = 33
+	private static let extraLargeRowHeight: CGFloat = 38
+	private static let extraExtraLargeRowHeight: CGFloat = 44
 	private let keyboardDelegate = SidebarKeyboardDelegate()
+	private let backgroundSurfaceView = DynamicSurfaceView(color: DesignTokens.Colors.surfaceSidebar)
+	private let topBarView = SidebarTopBarView()
+	private let footerBarView = SidebarFooterBarView()
+	var onRequestAddSubscription: (() -> Void)?
+	var onRequestToggleSidebar: (() -> Void)?
 
 	// MARK: - NSViewController
 
@@ -95,11 +101,29 @@ extension Notification.Name {
 
 	override func viewDidLoad() {
 		progressView?.isSuppressed = !showsProgressView
+		view.wantsLayer = true
+		view.layer?.backgroundColor = nil
+
+		backgroundSurfaceView.translatesAutoresizingMaskIntoConstraints = false
+		view.addSubview(backgroundSurfaceView, positioned: .below, relativeTo: view.subviews.first)
+		NSLayoutConstraint.activate([
+			backgroundSurfaceView.topAnchor.constraint(equalTo: view.topAnchor),
+			backgroundSurfaceView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+			backgroundSurfaceView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+			backgroundSurfaceView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+		])
+
 		outlineView.keyboardDelegate = keyboardDelegate
 		outlineView.dataSource = dataSource
 		outlineView.doubleAction = #selector(doubleClickedSidebar(_:))
 		outlineView.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
 		outlineView.registerForDraggedTypes([FeedPasteboardWriter.feedUTIInternalType, FeedPasteboardWriter.feedUTIType, .URL, .string])
+		outlineView.backgroundColor = .clear
+		outlineView.style = .plain
+		outlineView.selectionHighlightStyle = .none
+		outlineView.intercellSpacing = NSSize(width: 0, height: 2)
+
+		installFooterBarView()
 
 		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidInitialize(_:)), name: .UnreadCountDidInitialize, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidChange(_:)), name: .UnreadCountDidChange, object: nil)
@@ -373,8 +397,21 @@ extension Notification.Name {
 		Browser.open(homePageURL, invertPreference: NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false)
 	}
 
+	@IBAction func gotoInbox(_ sender: Any?) {
+		selectFeed(SmartFeedsController.shared.inboxFeed)
+		focus()
+	}
+
+	@IBAction func gotoNewsletter(_ sender: Any?) {
+		guard SmartFeedsController.shared.shouldShowNewsletterFeed else {
+			return
+		}
+		selectFeed(SmartFeedsController.shared.newsletterFeed)
+		focus()
+	}
+
 	@IBAction func gotoToday(_ sender: Any?) {
-		selectFeed(SmartFeedsController.shared.todayFeed)
+		selectFeed(SmartFeedsController.shared.inboxFeed)
 		focus()
 	}
 
@@ -383,8 +420,21 @@ extension Notification.Name {
 		focus()
 	}
 
+	@IBAction func gotoAllArticles(_ sender: Any?) {
+		guard AppDefaults.showAllArticlesFeed else {
+			return
+		}
+		selectFeed(SmartFeedsController.shared.allArticlesFeed)
+		focus()
+	}
+
 	@IBAction func gotoStarred(_ sender: Any?) {
-		selectFeed(SmartFeedsController.shared.starredFeed)
+		selectFeed(SmartFeedsController.shared.archiveFeed)
+		focus()
+	}
+
+	@IBAction func gotoTrash(_ sender: Any?) {
+		selectFeed(SmartFeedsController.shared.trashFeed)
 		focus()
 	}
 
@@ -449,6 +499,28 @@ extension Notification.Name {
 	}
 
 	// MARK: - NSOutlineViewDelegate
+
+	func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+		let rowView: SidebarTableRowView
+		if let reused = outlineView.makeView(withIdentifier: Self.rowViewIdentifier, owner: self) as? SidebarTableRowView {
+			rowView = reused
+		} else {
+			rowView = SidebarTableRowView()
+			rowView.identifier = Self.rowViewIdentifier
+		}
+		rowView.selectionHighlightStyle = .none
+		return rowView
+	}
+
+	func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+		guard let node = item as? Node else {
+			return outlineView.rowHeight
+		}
+		if node.isGroupItem {
+			return (node.representedObject is Account) ? 34.0 : 28.0
+		}
+		return outlineView.rowHeight
+	}
 
 	func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
 		let node = item as! Node
@@ -662,6 +734,18 @@ extension Notification.Name {
 		rebuildTreeAndRestoreSelection()
 	}
 
+	/// Synchronizes the sidebar's unread-only filter with the timeline's unread filter (Section 5.1).
+	func setReadFilterLinked(_ enabled: Bool) {
+		guard isReadFiltered != enabled else {
+			return
+		}
+		isReadFiltered = enabled
+		delegate?.sidebarInvalidatedRestorationState(self)
+		Motion.animate(duration: Motion.standard, timingFunction: Motion.easeOut) {
+			self.rebuildTreeAndRestoreSelection()
+		}
+	}
+
 }
 
 // MARK: - NSUserInterfaceValidations
@@ -681,12 +765,18 @@ extension SidebarViewController: NSUserInterfaceValidations {
 	/// Whether the smart feed that a Go menu action selects is shown in the sidebar. Nil for other actions.
 	static func smartFeedIsShown(forGoToAction action: Selector?) -> Bool? {
 		switch action {
-		case #selector(gotoToday(_:)):
-			AppDefaults.showTodayFeed
+		case #selector(gotoInbox(_:)), #selector(gotoToday(_:)):
+			true
+		case #selector(gotoNewsletter(_:)):
+			SmartFeedsController.shared.shouldShowNewsletterFeed
 		case #selector(gotoAllUnread(_:)):
-			AppDefaults.showUnreadFeed
+			true
+		case #selector(gotoAllArticles(_:)):
+			AppDefaults.showAllArticlesFeed
 		case #selector(gotoStarred(_:)):
-			AppDefaults.showStarredFeed
+			true
+		case #selector(gotoTrash(_:)):
+			true
 		default:
 			nil
 		}
@@ -818,20 +908,65 @@ private extension SidebarViewController {
 
 	func updateRowSizeStyle() {
 		switch AppDefaults.sidebarTextSize {
-		case .system:
-			outlineView.rowSizeStyle = .default
+		case .system, .medium:
+			outlineView.rowSizeStyle = .custom
+			outlineView.rowHeight = Self.defaultRowHeight
 		case .small:
-			outlineView.rowSizeStyle = .small
-		case .medium:
-			outlineView.rowSizeStyle = .medium
+			outlineView.rowSizeStyle = .custom
+			outlineView.rowHeight = 26
 		case .large:
-			outlineView.rowSizeStyle = .large
+			outlineView.rowSizeStyle = .custom
+			outlineView.rowHeight = 32
 		case .extraLarge:
 			outlineView.rowSizeStyle = .custom
 			outlineView.rowHeight = Self.extraLargeRowHeight
 		case .extraExtraLarge:
 			outlineView.rowSizeStyle = .custom
 			outlineView.rowHeight = Self.extraExtraLargeRowHeight
+		}
+	}
+
+	func installFooterBarView() {
+		topBarView.translatesAutoresizingMaskIntoConstraints = false
+		topBarView.onToggleSidebar = { [weak self] in
+			self?.onRequestToggleSidebar?()
+		}
+		view.addSubview(topBarView)
+		NSLayoutConstraint.activate([
+			topBarView.topAnchor.constraint(equalTo: view.topAnchor),
+			topBarView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+			topBarView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+			topBarView.heightAnchor.constraint(equalToConstant: 40.0)
+		])
+
+		footerBarView.translatesAutoresizingMaskIntoConstraints = false
+		footerBarView.onAddSubscription = { [weak self] in
+			if let onRequest = self?.onRequestAddSubscription {
+				onRequest()
+			} else {
+				NSApp.sendAction(#selector(AppDelegate.showAddFeedWindow(_:)), to: nil, from: self)
+			}
+		}
+		footerBarView.onOpenSettings = { [weak self] in
+			NSApp.sendAction(#selector(AppDelegate.showPreferences(_:)), to: nil, from: self)
+		}
+		view.addSubview(footerBarView)
+		NSLayoutConstraint.activate([
+			footerBarView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+			footerBarView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+			footerBarView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+		])
+
+		if let scrollView = outlineView.enclosingScrollView {
+			// Replace ONLY the XIB's scrollView.top == view.top constraint (keep progressView.top == scrollView.bottom intact!).
+			for constraint in view.constraints where constraint.firstItem === scrollView && constraint.firstAttribute == .top {
+				constraint.isActive = false
+			}
+			scrollView.topAnchor.constraint(equalTo: topBarView.bottomAnchor).isActive = true
+			scrollView.drawsBackground = false
+			scrollView.contentView.drawsBackground = false
+			scrollView.automaticallyAdjustsContentInsets = false
+			scrollView.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: 42, right: 0)
 		}
 	}
 
@@ -1027,7 +1162,31 @@ private extension SidebarViewController {
 	}
 
 	func configureGroupCell(_ cell: NSTableCellView, _ node: Node) {
-		cell.textField?.stringValue = nameFor(node)
+		let displayTitle: String
+		if node.representedObject is Account, accountNodes.count == 1 {
+			displayTitle = NSLocalizedString("Subscriptions", comment: "Sidebar Subscriptions group title")
+		} else {
+			displayTitle = nameFor(node)
+		}
+		guard let textField = cell.textField else {
+			return
+		}
+		textField.attributedStringValue = NSAttributedString(
+			string: displayTitle.uppercased(),
+			attributes: [
+				.font: DesignTokens.Typography.sidebarGroupHeader,
+				.foregroundColor: DesignTokens.Colors.textMetadata,
+				.kern: 0.45
+			]
+		)
+		textField.translatesAutoresizingMaskIntoConstraints = false
+		if textField.constraints.isEmpty && !cell.constraints.contains(where: { $0.firstItem === textField }) {
+			NSLayoutConstraint.activate([
+				textField.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
+				textField.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor),
+				textField.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4)
+			])
+		}
 	}
 
 	func imageFor(_ node: Node) -> IconImage? {
@@ -1125,5 +1284,105 @@ private extension SidebarViewController {
 			return feed1 == feed2
 		}
 		return false
+	}
+}
+
+private final class SidebarTopBarView: NSView {
+
+	var onToggleSidebar: (() -> Void)?
+
+	private let toggleButton = SidebarQuietIconButton()
+
+	override var mouseDownCanMoveWindow: Bool {
+		true
+	}
+
+	override init(frame frameRect: NSRect) {
+		super.init(frame: frameRect)
+		commonInit()
+	}
+
+	required init?(coder: NSCoder) {
+		super.init(coder: coder)
+		commonInit()
+	}
+
+	override func viewDidChangeEffectiveAppearance() {
+		super.viewDidChangeEffectiveAppearance()
+		applyColors()
+	}
+
+	private func commonInit() {
+		toggleButton.translatesAutoresizingMaskIntoConstraints = false
+		toggleButton.isBordered = false
+		toggleButton.wantsLayer = true
+		toggleButton.layer?.cornerRadius = 6.0
+		toggleButton.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Hide Sidebar")?
+			.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13.5, weight: .regular))
+		toggleButton.toolTip = NSLocalizedString("Hide Sidebar (⌘\\)", comment: "Hide Sidebar tooltip")
+		toggleButton.target = self
+		toggleButton.action = #selector(toggleClicked(_:))
+		addSubview(toggleButton)
+
+		NSLayoutConstraint.activate([
+			toggleButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+			toggleButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+			toggleButton.widthAnchor.constraint(equalToConstant: 26),
+			toggleButton.heightAnchor.constraint(equalToConstant: 26)
+		])
+
+		applyColors()
+	}
+
+	private func applyColors() {
+		toggleButton.contentTintColor = DesignTokens.Colors.textSecondary
+	}
+
+	@objc private func toggleClicked(_ sender: Any?) {
+		onToggleSidebar?()
+	}
+}
+
+private final class SidebarQuietIconButton: NSButton {
+
+	private var trackingAreaRef: NSTrackingArea?
+	private var isHovered = false {
+		didSet {
+			if isHovered != oldValue {
+				effectiveAppearance.performAsCurrentDrawingAppearance {
+					let bg = isHovered ? DesignTokens.Colors.surfaceHover.cgColor : NSColor.clear.cgColor
+					Motion.animateHoverLayer(layer, backgroundColor: bg, animated: true)
+				}
+			}
+		}
+	}
+
+	override func updateTrackingAreas() {
+		super.updateTrackingAreas()
+		if let existing = trackingAreaRef {
+			removeTrackingArea(existing)
+		}
+		let area = NSTrackingArea(
+			rect: bounds,
+			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+			owner: self,
+			userInfo: nil
+		)
+		addTrackingArea(area)
+		trackingAreaRef = area
+	}
+
+	override func resetCursorRects() {
+		addCursorRect(bounds, cursor: .pointingHand)
+	}
+
+	override func mouseEntered(with event: NSEvent) {
+		super.mouseEntered(with: event)
+		isHovered = true
+	}
+
+	override func mouseExited(with event: NSEvent) {
+		super.mouseExited(with: event)
+		isHovered = false
 	}
 }

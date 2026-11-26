@@ -13,22 +13,18 @@ import RSCore
 final class DetailWebView: WKWebView {
 	weak var keyboardDelegate: KeyboardDelegate?
 	private var isObservingResizeNotifications = false
+	private var hasAssignedObscuredContentInsets = false
 
-	private static let estimatedToolbarHeight: CGFloat = 52 // Height of macOS 26.2 icon-only toolbar
-
-	// How much of the web view sits under the titlebar and toolbar: the toolbar height when the article view
-	// is beside the timeline, zero when it’s below the timeline in column layout.
+	// How much of the web view sits under the titlebar and toolbar: zero when using Rillink's
+	// integrated header bar (window.toolbar == nil), or the toolbar overlap when a system toolbar is visible.
 	private var obscuredTopInset: CGFloat {
 		guard let window, let toolbar = window.toolbar, toolbar.isVisible, superview != nil else {
-			return lastObscuredTopInset ?? Self.estimatedToolbarHeight
+			return 0.0
 		}
 
 		let frameInWindow = convert(bounds, to: nil)
-		let inset = max(0.0, frameInWindow.maxY - window.contentLayoutRect.maxY)
-		lastObscuredTopInset = inset
-		return inset
+		return max(0.0, frameInWindow.maxY - window.contentLayoutRect.maxY)
 	}
-	private var lastObscuredTopInset: CGFloat?
 
 	override init(frame: CGRect, configuration: WKWebViewConfiguration) {
 		super.init(frame: frame, configuration: configuration)
@@ -132,7 +128,12 @@ private extension DetailWebView {
 	func updateObscuredContentInsets() {
 		if #available(macOS 26.0, *) {
 			let updatedObscuredContentInsets = NSEdgeInsets(top: obscuredTopInset, left: 0, bottom: 0, right: 0)
-			if obscuredContentInsets != updatedObscuredContentInsets {
+			// Always assign at least once: an explicit assignment turns off WebKit's automatic content
+			// insets, which derive insets from the window's contentLayoutRect. With macOS 26's floating
+			// sidebar that rect changes as panes collapse/expand (Focus mode), leaving a stale leading
+			// inset that shifted the article text right.
+			if !hasAssignedObscuredContentInsets || obscuredContentInsets != updatedObscuredContentInsets {
+				hasAssignedObscuredContentInsets = true
 				obscuredContentInsets = updatedObscuredContentInsets
 			}
 		}

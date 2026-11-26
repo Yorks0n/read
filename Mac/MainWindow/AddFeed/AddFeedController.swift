@@ -8,31 +8,21 @@
 
 import AppKit
 import RSCore
-import RSCoreResources
 import RSTree
-import Articles
 import Account
-import RSParser
-
-// Run add-feed sheet.
-// If it returns with URL and optional name,
-//   run FeedFinder plus modal progress window.
-//   If FeedFinder returns feed,
-//      add feed.
-//   Else,
-//      display error sheet.
 
 @MainActor final class AddFeedController: AddFeedWindowControllerDelegate {
 	private let hostWindow: NSWindow
 	private var addFeedWindowController: AddFeedWindowController?
-	private var foundFeedURLString: String?
-	private var titleFromFeed: String?
 
 	init(hostWindow: NSWindow) {
 		self.hostWindow = hostWindow
 	}
 
 	func showAddFeedSheet(_ urlString: String? = nil, _ name: String? = nil, _ account: Account? = nil, _ folder: Folder? = nil) {
+		guard addFeedWindowController == nil else {
+			return
+		}
 		let folderTreeControllerDelegate = FolderTreeControllerDelegate()
 		let folderTreeController = TreeController(delegate: folderTreeControllerDelegate)
 
@@ -48,25 +38,24 @@ import RSParser
 
 	// MARK: - AddFeedWindowControllerDelegate
 
-	func addFeedWindowController(_: AddFeedWindowController, userEnteredURL url: URL, userEnteredTitle title: String?, container: Container) {
-		closeAddFeedSheet(NSApplication.ModalResponse.OK)
-
-		guard let accountAndFolderSpecifier = accountAndFolderFromContainer(container) else {
+	func addFeedWindowController(_ controller: AddFeedWindowController, userEnteredURL url: URL, userEnteredTitle title: String?, container: Container) {
+		guard addFeedWindowController === controller, !controller.isFindingFeed else {
 			return
 		}
-		let account = accountAndFolderSpecifier.account
+		guard let account = container.account else {
+			closeAddFeedSheet(.cancel)
+			return
+		}
 
 		if let existingFeed = account.existingFeed(withURL: url.absoluteString) {
+			closeAddFeedSheet(.OK)
 			showAlreadySubscribedError(existingFeed, account: account)
 			return
 		}
 
+		controller.showFindingFeed(url: url)
 		account.createFeed(url: url.absoluteString, name: title, container: container, validateFeed: true) { result in
-
-			DispatchQueue.main.async {
-				self.endShowingProgress()
-			}
-
+			self.closeAddFeedSheet(.OK)
 			switch result {
 			case .success(let feed):
 				NotificationCenter.default.post(name: .UserDidAddFeed, object: self, userInfo: [UserInfoKey.feed: feed])
@@ -82,14 +71,13 @@ import RSParser
 					}
 				}
 			}
-
 		}
-
-		beginShowingProgress()
 	}
 
-	func addFeedWindowControllerUserDidCancel(_: AddFeedWindowController) {
-		closeAddFeedSheet(NSApplication.ModalResponse.cancel)
+	func addFeedWindowControllerUserDidCancel(_ controller: AddFeedWindowController) {
+		if addFeedWindowController === controller && !controller.isFindingFeed {
+			closeAddFeedSheet(.cancel)
+		}
 	}
 }
 
@@ -101,25 +89,11 @@ private extension AddFeedController {
 		return nil
 	}
 
-	struct AccountAndFolderSpecifier {
-		let account: Account
-		let folder: Folder?
-	}
-
-	func accountAndFolderFromContainer(_ container: Container) -> AccountAndFolderSpecifier? {
-		if let account = container as? Account {
-			return AccountAndFolderSpecifier(account: account, folder: nil)
-		}
-		if let folder = container as? Folder, let account = folder.account {
-			return AccountAndFolderSpecifier(account: account, folder: folder)
-		}
-		return nil
-	}
-
 	func closeAddFeedSheet(_ returnCode: NSApplication.ModalResponse) {
-		if let sheetWindow = addFeedWindowController?.window {
+		if let sheetWindow = addFeedWindowController?.window, sheetWindow.sheetParent === hostWindow {
 			hostWindow.endSheet(sheetWindow, returnCode: returnCode)
 		}
+		addFeedWindowController = nil
 	}
 
 	// MARK: - Errors
@@ -168,16 +142,5 @@ private extension AddFeedController {
 		alert.messageText = NSLocalizedString("Unable to Add Feed", comment: "Feed finder")
 		alert.informativeText = NSLocalizedString("Can’t add a feed because no feed was found.", comment: "Feed finder")
 		alert.beginSheetModal(for: hostWindow)
-	}
-
-	// MARK: - Progress
-
-	func beginShowingProgress() {
-		IndeterminateProgressController.beginProgressWithMessage(NSLocalizedString("Finding feed…", comment: "Feed finder"))
-	}
-
-	func endShowingProgress() {
-		IndeterminateProgressController.endProgress()
-		hostWindow.makeKeyAndOrderFront(self)
 	}
 }

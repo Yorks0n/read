@@ -34,6 +34,12 @@ enum AppDefaults {
 		static let showTodayFeed = "showTodayFeed"
 		static let showUnreadFeed = "showUnreadFeed"
 		static let showStarredFeed = "showStarredFeed"
+		static let showAllArticlesFeed = "showAllArticlesFeed"
+		static let timelineDensity = "timelineDensity"
+		static let readerFontFamily = "readerFontFamily"
+		static let readerFontSize = "readerFontSize"
+		static let readerLineHeight = "readerLineHeight"
+		static let readerMeasure = "readerMeasure"
 		static let timelineIconDimension = "timelineIconSize"
 		static let timelineTextSize = "timelineTextSize"
 		static let timelineNumberOfLines = "timelineNumberOfLines"
@@ -61,6 +67,12 @@ enum AppDefaults {
 			Key.showTodayFeed: true,
 			Key.showUnreadFeed: true,
 			Key.showStarredFeed: true,
+			Key.showAllArticlesFeed: true,
+			Key.timelineDensity: TimelineDensity.comfortable.rawValue,
+			Key.readerFontFamily: ReaderFontFamily.sans.rawValue,
+			Key.readerFontSize: 18,
+			Key.readerLineHeight: ReaderLineHeight.standard.rawValue,
+			Key.readerMeasure: ReaderMeasure.standard.rawValue,
 			Key.timelineTextSize: TimelineTextSize.medium.rawValue,
 			Key.timelineShowFullTitles: false,
 			Key.timelineFadeReadArticles: true,
@@ -247,6 +259,84 @@ enum AppDefaults {
 		set {
 			UserDefaults.standard.set(newValue, forKey: Key.showStarredFeed)
 			NotificationCenter.default.post(name: .sidebarSmartFeedsVisibilityDidChange, object: nil)
+		}
+	}
+
+	static var showAllArticlesFeed: Bool {
+		get {
+			if UserDefaults.standard.object(forKey: Key.showAllArticlesFeed) == nil {
+				return true
+			}
+			return UserDefaults.standard.bool(forKey: Key.showAllArticlesFeed)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.showAllArticlesFeed)
+			NotificationCenter.default.post(name: .sidebarSmartFeedsVisibilityDidChange, object: nil)
+		}
+	}
+
+	static var timelineDensity: TimelineDensity {
+		get {
+			if UserDefaults.standard.object(forKey: Key.timelineDensity) == nil {
+				return .comfortable
+			}
+			return TimelineDensity(rawValue: UserDefaults.standard.integer(forKey: Key.timelineDensity)) ?? .comfortable
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.timelineDensity)
+			NotificationCenter.default.post(name: .timelineDensityDidChange, object: nil)
+		}
+	}
+
+	static var readerFontFamily: ReaderFontFamily {
+		get {
+			if let raw = UserDefaults.standard.string(forKey: Key.readerFontFamily),
+			   let value = ReaderFontFamily(rawValue: raw) {
+				return value
+			}
+			return .sans
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.readerFontFamily)
+			NotificationCenter.default.post(name: .readerTypographyDidChange, object: nil)
+		}
+	}
+
+	static var readerFontSize: Int {
+		get {
+			let value = UserDefaults.standard.integer(forKey: Key.readerFontSize)
+			return (16...22).contains(value) ? value : 18
+		}
+		set {
+			let clamped = min(max(newValue, 16), 22)
+			UserDefaults.standard.set(clamped, forKey: Key.readerFontSize)
+			NotificationCenter.default.post(name: .readerTypographyDidChange, object: nil)
+		}
+	}
+
+	static var readerLineHeight: ReaderLineHeight {
+		get {
+			if UserDefaults.standard.object(forKey: Key.readerLineHeight) == nil {
+				return .standard
+			}
+			return ReaderLineHeight(rawValue: UserDefaults.standard.integer(forKey: Key.readerLineHeight)) ?? .standard
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.readerLineHeight)
+			NotificationCenter.default.post(name: .readerTypographyDidChange, object: nil)
+		}
+	}
+
+	static var readerMeasure: ReaderMeasure {
+		get {
+			if UserDefaults.standard.object(forKey: Key.readerMeasure) == nil {
+				return .standard
+			}
+			return ReaderMeasure(rawValue: UserDefaults.standard.integer(forKey: Key.readerMeasure)) ?? .standard
+		}
+		set {
+			UserDefaults.standard.set(newValue.rawValue, forKey: Key.readerMeasure)
+			NotificationCenter.default.post(name: .readerTypographyDidChange, object: nil)
 		}
 	}
 

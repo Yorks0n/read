@@ -55,6 +55,7 @@ extension AppDefaults.Key {
 	static let suppressSyncOnLaunch = "DevroeSuppressSyncOnLaunch"
 	static let webInspectorEnabled = "WebInspectorEnabled"
 	static let webInspectorStartsAttached = "__WebInspectorPageGroupLevel1__.WebKit2InspectorStartsAttached"
+	static let reduceMotionEnabled = "RillinkReduceMotionEnabled"
 }
 
 extension AppDefaults {
@@ -180,6 +181,15 @@ extension AppDefaults {
 		}
 	}
 
+	static var reduceMotionEnabled: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.reduceMotionEnabled)
+		}
+		set {
+			UserDefaults.standard.set(newValue, forKey: Key.reduceMotionEnabled)
+		}
+	}
+
 	// Sorting is per window and lives in TimelineWindowState. These two are read-only seeds
 	// for a window that has no saved sort, so a setting from before per-window sorting carries over.
 	static var timelineSortDirection: ComparisonResult {
@@ -210,15 +220,9 @@ extension AppDefaults {
 		}
 	}
 
-	/// The status bar is off by default on macOS 26 and on by default everywhere else.
+	/// Rillink V1.0 hides the legacy bottom status bar by default.
 	private static var showStatusBarDefault: Bool {
-		if #available(macOS 27.0, *) {
-			return true
-		}
-		if #available(macOS 26.0, *) {
-			return false
-		}
-		return true
+		false
 	}
 
 	static var showStatusBarThemeMenu: Bool {

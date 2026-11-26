@@ -160,6 +160,7 @@ let appName = "Rillink"
 
 		// Load now, while the app bundle is readable. A translocated app that gets moved can’t read it later.
 		_ = MainWindowKeyboardHandler.shared
+		_ = ArchiveStorage.shared
 
 		// Hide Sparkle update menu item when no custom appcast URL is configured.
 		checkForUpdatesMenuItem?.isHidden = true
@@ -553,6 +554,11 @@ let appName = "Rillink"
 	// MARK: - Actions
 	@IBAction func showPreferences(_ sender: Any?) {
 		preferencesWindowController.showWindow(self)
+	}
+
+	func showPreferencesWindow(selectingTab identifier: String) {
+		preferencesWindowController.showWindow(self)
+		preferencesWindowController.selectTab(identifier: identifier)
 	}
 
 	@IBAction func newMainWindow(_ sender: Any?) {

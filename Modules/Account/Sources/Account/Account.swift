@@ -97,6 +97,7 @@ public enum FetchType {
 	case today(_: Int? = nil)
 	case folder(Folder, Bool)
 	case feed(Feed)
+	case feedIDs(Set<String>)
 	case articleIDs(Set<String>)
 	case search(String)
 	case searchWithArticleIDs(String, Set<String>)
@@ -855,6 +856,11 @@ public enum FetchType {
 			}
 		case .feed(let feed):
 			return _fetchArticles(feed: feed)
+		case .feedIDs(let feedIDs):
+			guard !feedIDs.isEmpty else {
+				return Set<Article>()
+			}
+			return database.fetchArticles(feedIDs: feedIDs)
 		case .articleIDs(let articleIDs):
 			return _fetchArticles(articleIDs: articleIDs)
 		case .search(let searchString):
@@ -880,6 +886,11 @@ public enum FetchType {
 			}
 		case .feed(let feed):
 			return await _fetchArticlesAsync(feed: feed)
+		case .feedIDs(let feedIDs):
+			guard !feedIDs.isEmpty else {
+				return Set<Article>()
+			}
+			return await database.fetchArticlesAsync(feedIDs: feedIDs)
 		case .articleIDs(let articleIDs):
 			return await _fetchArticlesAsync(articleIDs: articleIDs)
 		case .search(let searchString):

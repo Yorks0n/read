@@ -16,6 +16,7 @@ import Images
 @MainActor protocol DetailWebViewControllerDelegate: AnyObject {
 	func mouseDidEnter(_: DetailWebViewController, link: String)
 	func mouseDidExit(_: DetailWebViewController)
+	func detailWebViewController(_: DetailWebViewController, didScrollTo y: CGFloat, progress: CGFloat)
 }
 
 final class DetailWebViewController: NSViewController {
@@ -132,6 +133,7 @@ final class DetailWebViewController: NSViewController {
 			}
 		}
 		NotificationCenter.default.addObserver(self, selector: #selector(currentArticleThemeDidChangeNotification(_:)), name: .CurrentArticleThemeDidChangeNotification, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleReaderTypographyDidChange(_:)), name: .readerTypographyDidChange, object: nil)
 
 		webView.loadFileURL(ArticleRenderer.blank.url, allowingReadAccessTo: ArticleRenderer.blank.baseURL)
 	}
@@ -164,6 +166,47 @@ final class DetailWebViewController: NSViewController {
 	@objc func currentArticleThemeDidChangeNotification(_ note: Notification) {
 		pendingCrossfadeOnFinish = true
 		reloadHTMLMaintainingScrollPosition()
+	}
+
+	@objc func handleReaderTypographyDidChange(_ note: Notification) {
+		applyLiveRillinkTypography(animated: true)
+	}
+
+	func applyLiveRillinkTypography(animated: Bool = false) {
+		guard let webView else {
+			return
+		}
+		let fontStack = AppDefaults.readerFontFamily.cssFontStack
+			.replacingOccurrences(of: "\\", with: "\\\\")
+			.replacingOccurrences(of: "'", with: "\\'")
+		let size = AppDefaults.readerFontSize
+		let lineHeight = AppDefaults.readerLineHeight.cssValue
+		let measure = AppDefaults.readerMeasure.emValue
+		let js = "if (typeof applyRillinkTypography === 'function') { applyRillinkTypography('\(fontStack)', \(size), \(lineHeight), \(measure), \(animated ? "true" : "false")); }"
+		webView.evaluateJavaScript(js)
+	}
+
+	/// The reader typography baked into each rendered page, so the first paint already
+	/// uses the user's font/size/spacing instead of the stylesheet defaults.
+	static func rillinkTypographyCSS() -> String {
+		let fontStack = AppDefaults.readerFontFamily.cssFontStack
+			.replacingOccurrences(of: "<", with: "")
+			.replacingOccurrences(of: ";", with: "")
+			.replacingOccurrences(of: "}", with: "")
+		let size = AppDefaults.readerFontSize
+		let lineHeight = AppDefaults.readerLineHeight.cssValue
+		let measure = AppDefaults.readerMeasure.emValue
+		return "\n:root { --rillink-font: \(fontStack); --rillink-size: \(size)px; --rillink-lh: \(lineHeight); --rillink-measure: \(measure); --line-length: \(measure); }\n"
+	}
+
+	func findInPage(_ query: String, backwards: Bool = false) {
+		guard let webView else {
+			return
+		}
+		let escaped = query
+			.replacingOccurrences(of: "\\", with: "\\\\")
+			.replacingOccurrences(of: "'", with: "\\'")
+		webView.evaluateJavaScript("if (typeof rillinkFind === 'function') { rillinkFind('\(escaped)', \(backwards ? "true" : "false")); }")
 	}
 
 	// MARK: Media Functions
@@ -211,8 +254,17 @@ extension DetailWebViewController: WKScriptMessageHandler {
 
 	func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
 		if message.name == MessageName.windowDidScroll {
-			windowScrollY = message.body as? CGFloat
-			lastWindowDidScrollMessageDate = Date()
+			if let dict = message.body as? [String: Any],
+			   let y = dict["y"] as? CGFloat {
+				let progress = (dict["progress"] as? CGFloat) ?? 0.0
+				windowScrollY = y
+				lastWindowDidScrollMessageDate = Date()
+				delegate?.detailWebViewController(self, didScrollTo: y, progress: progress)
+			} else if let y = message.body as? CGFloat {
+				windowScrollY = y
+				lastWindowDidScrollMessageDate = Date()
+				delegate?.detailWebViewController(self, didScrollTo: y, progress: 0.0)
+			}
 		} else if message.name == MessageName.mouseDidEnter, let link = message.body as? String {
 			delegate?.mouseDidEnter(self, link: link)
 		} else if message.name == MessageName.mouseDidExit {
@@ -288,6 +340,7 @@ extension DetailWebViewController: WKNavigationDelegate, WKUIDelegate {
 		}
 
 		removeOldWebViews()
+		applyLiveRillinkTypography()
 
 		if let pendingScrollRestorationY {
 			webView.evaluateJavaScript("window.scrollTo(0, \(pendingScrollRestorationY));")
@@ -374,12 +427,9 @@ private extension DetailWebViewController {
 			if let window = view.window, let responder = window.firstResponder as? NSView, responder.isDescendant(of: oldWebView) {
 				window.makeFirstResponder(webView)
 			}
-			oldWebView.wantsLayer = true
-			Motion.animate(duration: Motion.micro, animations: {
-				oldWebView.animator().alphaValue = 0.0
-			}, completion: {
-				oldWebView.removeFromSuperview()
-			})
+			// Remove immediately: the new page's header should appear at once (its body
+			// content fades in via CSS), so crossfading the whole old page is unwanted.
+			oldWebView.removeFromSuperview()
 		}
 	}
 
@@ -448,7 +498,7 @@ private extension DetailWebViewController {
 		let substitutions = [
 			"title": rendering.title,
 			"baseURL": rendering.baseURL,
-			"style": rendering.style,
+			"style": rendering.style + Self.rillinkTypographyCSS(),
 			"body": rendering.html
 		]
 

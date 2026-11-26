@@ -19,6 +19,26 @@ import RSWeb
 	func timelineRequestedFeedSelection(_: TimelineViewController, feed: Feed)
 	func timelineInvalidatedRestorationState(_: TimelineViewController)
 	func timelineRequestedSortChange(_: TimelineViewController, parameters: ArticleSortParameters)
+	func timelineDidActivateArticle(_: TimelineViewController, article: Article)
+}
+
+enum TimelineDisplayRow {
+	case sectionHeader(String)
+	case article(Article)
+
+	var article: Article? {
+		if case .article(let a) = self {
+			return a
+		}
+		return nil
+	}
+
+	var isSectionHeader: Bool {
+		if case .sectionHeader = self {
+			return true
+		}
+		return false
+	}
 }
 
 enum TimelineShowFeedName: Sendable {
@@ -111,12 +131,67 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	var sharingServiceDelegate: NSSharingServiceDelegate?
 
 	var showsSearchResults = false
+
+	private(set) var isManagementMode = true
+
+	func setManagementMode(_ management: Bool, animated: Bool) {
+		guard isManagementMode != management else {
+			return
+		}
+		isManagementMode = management
+		applyManagementModeAppearance(animated: animated)
+	}
+
+	var sourceFilter: TimelineSourceFilter = .all {
+		didSet {
+			if sourceFilter != oldValue {
+				rebuildDisplayRowsAndReload(animated: true)
+			}
+		}
+	}
+
+	private var density: TimelineDensity = AppDefaults.timelineDensity {
+		didSet {
+			if density != oldValue {
+				densityDidChange()
+			}
+		}
+	}
+
+	private var displayRows = [TimelineDisplayRow]()
+	private var pendingDeferredReadRemovalIDs = Set<String>()
+	private var isProgrammaticSelection = false
+
+	var articleCount: Int {
+		filteredArticles.count
+	}
+
+	private var filteredArticles: [Article] {
+		switch sourceFilter {
+		case .all:
+			return articles
+		case .rss:
+			return articles.filter { !$0.isSyntheticContent }
+		case .inbox:
+			return articles.filter { $0.isReadLaterArticle }
+		case .newsletter:
+			return articles.filter { $0.isNewsletterArticle }
+		}
+	}
+
+	func article(atTableRow row: Int) -> Article? {
+		guard row >= 0, row < displayRows.count else {
+			return nil
+		}
+		return displayRows[row].article
+	}
+
 	var selectedArticles: [Article] {
-		return articles.articlesForIndexes(tableView.selectedRowIndexes)
+		tableView.selectedRowIndexes.compactMap { article(atTableRow: $0) }
 	}
 
 	var hasAtLeastOneSelectedArticle: Bool {
-		return tableView.selectedRow != -1
+		!selectedArticles.isEmpty
 	}
 
 	var articles = ArticleArray() {
@@ -130,10 +205,8 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			}
 
 			if articles.representSameArticlesInSameOrder(as: oldValue) {
-				// When the array is the same — same articles, same order —
-				// but some data in some of the articles may have changed.
-				// Just reload visible cells in this case: don’t call reloadData.
 				articleRowMap = [String: [Int]]()
+				rebuildDisplayRowsOnly()
 				remeasureRowHeights(rowsWithChangedArticles(comparedWith: oldValue))
 				reloadVisibleCells()
 				return
@@ -144,13 +217,15 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			} else {
 				showFeedNames = .feed
 			}
-			updateShowIcons() // Automatic depends on these articles’ author avatars, even when showFeedNames didn’t change
+			updateShowIcons()
 
 			articleRowMap = [String: [Int]]()
 			removeRowHeightsForMissingArticles()
 			let shouldReplaceWholeFeed = isReplacingFeedSelection
 			isReplacingFeedSelection = false
-			if !shouldReplaceWholeFeed, applyAnimatedDiffIfEligible(from: oldValue, to: articles) {
+			let oldDisplayRows = displayRows
+			rebuildDisplayRowsOnly()
+			if !shouldReplaceWholeFeed, applyAnimatedDisplayRowDiffIfEligible(from: oldDisplayRows, to: displayRows) {
 				// Applied incremental row updates smoothly.
 			} else {
 				tableView.reloadData()
@@ -215,7 +290,17 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	/// Nil when the timeline doesn’t show thumbnails. Column layout never shows them.
 	private var thumbnailMode: ThumbnailMode? {
-		layout == .standard ? thumbnailsDisplay.thumbnailMode : nil
+		guard layout == .standard else {
+			return nil
+		}
+		switch density {
+		case .minimal:
+			return nil
+		case .comfortable:
+			return .small
+		case .editorial:
+			return .large
+		}
 	}
 
 	private var didRegisterForNotifications = false
@@ -326,19 +411,32 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 		updateEstimatedRowHeight()
 		tableView.target = self
-		tableView.doubleAction = #selector(openArticleInBrowser(_:))
+		tableView.action = #selector(timelineTableSingleClicked(_:))
+		tableView.doubleAction = #selector(timelineTableSingleClicked(_:))
 		tableView.setDraggingSourceOperationMask(.copy, forLocal: false)
 		tableView.keyboardDelegate = keyboardDelegate
 		tableView.rowHeightDelegate = self
-		tableView.style = .inset
-		tableView.gridColor = .separatorColor
+		tableView.style = .plain
+		tableView.selectionHighlightStyle = .none
+		tableView.intercellSpacing = NSSize(width: 0, height: 2)
+		tableView.autoresizingMask = [.width]
+		tableView.gridColor = .clear
+		tableView.backgroundColor = isManagementMode ? DesignTokens.Colors.surfaceCanvas : DesignTokens.Colors.surfaceListPane
+		if let scrollView = tableView.enclosingScrollView {
+			scrollView.drawsBackground = false
+			scrollView.automaticallyAdjustsContentInsets = false
+			scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 72, right: 0)
+			scrollView.contentView.postsFrameChangedNotifications = true
+		}
 
 		standardColumn = tableView.tableColumns.first
+		standardColumn?.maxWidth = CGFloat.greatestFiniteMagnitude
 		configureTableView(for: layout)
 		updateGridStyle()
 		updateShowIcons()
 
 		if !didRegisterForNotifications {
+			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineDensityDidChange(_:)), name: .timelineDensityDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(statusesDidChange(_:)), name: .StatusesDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleFeedIconImageDidChange(_:)), name: .feedIconImageDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleAuthorAvatarImageDidChange(_:)), name: .authorAvatarImageDidChange, object: nil)
@@ -362,6 +460,9 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
+			if let clipView = tableView.enclosingScrollView?.contentView {
+				NotificationCenter.default.addObserver(self, selector: #selector(handleClipViewFrameDidChange(_:)), name: NSView.frameDidChangeNotification, object: clipView)
+			}
 			didRegisterForNotifications = true
 		}
 
@@ -452,8 +553,10 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			exceptionArticleFetcher = SingleArticleFetcher(account: account, articleID: selectedArticleID)
 			fetchAndReplaceArticlesSync()
 
-			if let selectedIndex = articles.firstIndex(where: { $0.articleID == selectedArticleID }) {
+			if let selectedIndex = indexesForArticleIDs([selectedArticleID]).first {
+				isProgrammaticSelection = true
 				tableView.selectRow(selectedIndex)
+				isProgrammaticSelection = false
 				DispatchQueue.main.async {
 					self.tableView.scrollTo(row: selectedIndex)
 				}
@@ -506,10 +609,25 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	// MARK: - Actions
 
+	@objc func timelineTableSingleClicked(_ sender: Any?) {
+		let row = tableView.clickedRow
+		guard row >= 0, let clickedArticle = article(atTableRow: row) else {
+			return
+		}
+		if !clickedArticle.status.read {
+			markArticles(Set([clickedArticle]), statusKey: .read, flag: true)
+			if shouldDeferReadRemoval {
+				pendingDeferredReadRemovalIDs.insert(clickedArticle.articleID)
+			}
+		}
+		// Always notify activation even if the row was already selected (e.g. after pressing Esc).
+		delegate?.timelineDidActivateArticle(self, article: clickedArticle)
+	}
+
 	@objc func openArticleInBrowser(_ sender: Any?) {
 		let article: Article?
 
-		if let tableView = sender as? NSTableView, tableView === self.tableView, let clickedArticle = articles.articleAtRow(tableView.clickedRow) {
+		if let tableView = sender as? NSTableView, tableView === self.tableView, let clickedArticle = self.article(atTableRow: tableView.clickedRow) {
 			article = clickedArticle
 			if !clickedArticle.status.read {
 				markArticles(Set([clickedArticle]), statusKey: .read, flag: true)
@@ -558,11 +676,22 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	@IBAction func selectNextUp(_ sender: Any?) {
 		guard let lastSelectedRow = tableView.selectedRowIndexes.last else {
+			if let firstArticleRow = firstArticleTableRow() {
+				tableView.selectRow(firstArticleRow)
+				scrollToRowIfNotFullyVisible(firstArticleRow)
+			}
 			return
 		}
 
-		let nextRowIndex = lastSelectedRow - 1
-		if nextRowIndex <= 0 {
+		var nextRowIndex = lastSelectedRow - 1
+		while nextRowIndex >= 0 && displayRows[nextRowIndex].isSectionHeader {
+			nextRowIndex -= 1
+		}
+		guard nextRowIndex >= 0 else {
+			return
+		}
+
+		if nextRowIndex <= 1 {
 			tableView.scrollTo(row: 0, extraHeight: 0)
 		}
 
@@ -577,11 +706,22 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	@IBAction func selectNextDown(_ sender: Any?) {
 		guard let firstSelectedRow = tableView.selectedRowIndexes.first else {
+			if let firstArticleRow = firstArticleTableRow() {
+				tableView.selectRow(firstArticleRow)
+				scrollToRowIfNotFullyVisible(firstArticleRow)
+			}
 			return
 		}
 
 		let tableMaxIndex = tableView.numberOfRows - 1
-		let nextRowIndex = firstSelectedRow + 1
+		var nextRowIndex = firstSelectedRow + 1
+		while nextRowIndex <= tableMaxIndex && displayRows[nextRowIndex].isSectionHeader {
+			nextRowIndex += 1
+		}
+		guard nextRowIndex <= tableMaxIndex else {
+			return
+		}
+
 		if nextRowIndex >= tableMaxIndex {
 			tableView.scrollTo(row: tableMaxIndex, extraHeight: 0)
 		}
@@ -738,7 +878,9 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			}
 		}
 
-		guard let ix = articles.firstIndex(where: { $0.articleID == articleID }) else {	return }
+		guard let ix = indexesForArticleIDs([articleID]).first else {
+			return
+		}
 
 		NSCursor.setHiddenUntilMouseMoves(true)
 		tableView.selectRow(ix)
@@ -746,7 +888,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	func goToNextUnread(wrappingToTop wrapping: Bool = false) {
-		guard let ix = indexOfNextUnreadArticle() else {
+		guard let ix = indexOfNextUnreadArticle(wrappingToTop: wrapping) else {
 			return
 		}
 		NSCursor.setHiddenUntilMouseMoves(true)
@@ -759,7 +901,26 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	func indexOfNextUnreadArticle(wrappingToTop wrapping: Bool = false) -> Int? {
-		return articles.rowOfNextUnreadArticle(tableView.selectedRow, wrappingToTop: wrapping)
+		guard !displayRows.isEmpty else {
+			return nil
+		}
+		let startRow = max(0, tableView.selectedRow + 1)
+		if startRow < displayRows.count {
+			for row in startRow..<displayRows.count {
+				if let article = displayRows[row].article, !article.status.read {
+					return row
+				}
+			}
+		}
+		if wrapping {
+			let endRow = min(startRow, displayRows.count)
+			for row in 0..<endRow {
+				if let article = displayRows[row].article, !article.status.read {
+					return row
+				}
+			}
+		}
+		return nil
 	}
 
 	func focus() {
@@ -768,8 +929,29 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 
 		window.makeFirstResponderUnlessDescendantIsFirstResponder(tableView)
-		if !hasAtLeastOneSelectedArticle && articles.count > 0 {
-			tableView.selectRowAndScrollToVisible(0)
+		if !hasAtLeastOneSelectedArticle, let firstRow = firstArticleTableRow() {
+			isProgrammaticSelection = true
+			tableView.selectRowAndScrollToVisible(firstRow)
+			isProgrammaticSelection = false
+		}
+	}
+
+	func flushDeferredReadRemovalsIfNeeded() {
+		guard shouldDeferReadRemoval, !pendingDeferredReadRemovalIDs.isEmpty else {
+			pendingDeferredReadRemovalIDs.removeAll()
+			return
+		}
+		let selectedIDs = Set(selectedArticles.map(\.articleID))
+		let removableIDs = pendingDeferredReadRemovalIDs.subtracting(selectedIDs)
+		guard !removableIDs.isEmpty else {
+			return
+		}
+		pendingDeferredReadRemovalIDs.subtract(removableIDs)
+		let remaining = articles.filter { !removableIDs.contains($0.articleID) || !$0.status.read }
+		if remaining.count != articles.count {
+			performBlockAndRestoreSelection {
+				articles = remaining
+			}
 		}
 	}
 
@@ -779,8 +961,31 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		guard let articleIDs = note.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String> else {
 			return
 		}
-		reloadVisibleCells(for: articleIDs, animated: articleIDs.count <= 20)
+		updateVisibleCellsInPlace(for: articleIDs)
 		updateUnreadCount()
+	}
+
+	/// Updates visible cells in place without recreating views so the 300ms read-state color fade plays smoothly.
+	private func updateVisibleCellsInPlace(for articleIDs: Set<String>) {
+		guard !articleIDs.isEmpty else {
+			return
+		}
+		let indexes = indexesForArticleIDs(articleIDs)
+		guard !indexes.isEmpty else {
+			return
+		}
+		if layout == .column {
+			reloadVisibleCells(for: indexes, animated: false)
+			return
+		}
+		tableView.enumerateAvailableRowViews { rowView, row in
+			guard indexes.contains(row),
+				  let article = self.article(atTableRow: row),
+				  let cell = self.cellForRowView(rowView) as? TimelineTableCellView else {
+				return
+			}
+			self.configureTimelineCell(cell, article: article)
+		}
 	}
 
 	@objc func handleFeedIconImageDidChange(_ notification: Notification) {
@@ -788,7 +993,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			return
 		}
 		let indexesToReload = tableView.indexesOfAvailableRowsPassingTest { (row) -> Bool in
-			guard let article = articles.articleAtRow(row) else {
+			guard let article = self.article(atTableRow: row) else {
 				return false
 			}
 			return feed == article.feed
@@ -804,7 +1009,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 
 		let indexesToReload = tableView.indexesOfAvailableRowsPassingTest { (row) -> Bool in
-			guard let article = articles.articleAtRow(row), let authors = article.authors, !authors.isEmpty else {
+			guard let article = self.article(atTableRow: row), let authors = article.authors, !authors.isEmpty else {
 				return false
 			}
 			for author in authors {
@@ -832,7 +1037,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 		// The row already has room for the thumbnail, so only the image changes.
 		tableView.enumerateAvailableRowViews { rowView, row in
-			guard let article = articles.articleAtRow(row), ArticleThumbnailFinder.shared.thumbnailURL(for: article, mode: thumbnailMode) == url, let cell = cellForRowView(rowView) as? TimelineTableCellView, let thumbnail = ThumbnailDownloader.shared.thumbnail(url: url, mode: thumbnailMode, feedName: article.feed?.nameForDisplay, articleTitle: article.title) else {
+			guard let article = self.article(atTableRow: row), ArticleThumbnailFinder.shared.thumbnailURL(for: article, mode: thumbnailMode) == url, let cell = cellForRowView(rowView) as? TimelineTableCellView, let thumbnail = ThumbnailDownloader.shared.thumbnail(url: url, mode: thumbnailMode, feedName: article.feed?.nameForDisplay, articleTitle: article.title) else {
 				return
 			}
 			cell.thumbnail = thumbnail
@@ -859,6 +1064,10 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 				reloadVisibleCells()
 			}
 		}
+	}
+
+	@objc func handleTimelineDensityDidChange(_ notification: Notification) {
+		density = AppDefaults.timelineDensity
 	}
 
 	@objc func handleTimelineShowSeparatorsDidChange(_ notification: Notification) {
@@ -975,10 +1184,9 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 	}
 
-	/// Separators between rows, never in column layout. `TimelineTableRowView` draws them.
+	/// Rillink V1.0 uses whitespace and time sections instead of permanent row dividers.
 	private func updateGridStyle() {
-		let showsSeparators = layout == .standard && AppDefaults.timelineShowSeparators
-		let gridStyleMask: NSTableView.GridLineStyle = showsSeparators ? .solidHorizontalGridLineMask : []
+		let gridStyleMask: NSTableView.GridLineStyle = []
 		if tableView.gridStyleMask != gridStyleMask {
 			tableView.gridStyleMask = gridStyleMask
 		}
@@ -1037,17 +1245,26 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 	}
 
-	private func applyAnimatedDiffIfEligible(from oldArticles: ArticleArray, to newArticles: ArticleArray) -> Bool {
+	private func applyAnimatedDisplayRowDiffIfEligible(from oldRows: [TimelineDisplayRow], to newRows: [TimelineDisplayRow]) -> Bool {
 		guard isViewLoaded,
 			  view.window != nil,
 			  !Motion.reduceMotion,
-			  tableView.numberOfRows == oldArticles.count,
-			  !oldArticles.isEmpty || !newArticles.isEmpty else {
+			  tableView.numberOfRows == oldRows.count,
+			  !oldRows.isEmpty || !newRows.isEmpty else {
 			return false
 		}
 
-		let oldIDs = oldArticles.map(\.articleID)
-		let newIDs = newArticles.map(\.articleID)
+		func identityKey(for row: TimelineDisplayRow) -> String {
+			switch row {
+			case .sectionHeader(let title):
+				return "sec::\(title)"
+			case .article(let article):
+				return "art::\(article.accountID)|\(article.articleID)"
+			}
+		}
+
+		let oldIDs = oldRows.map(identityKey)
+		let newIDs = newRows.map(identityKey)
 		guard Set(oldIDs).count == oldIDs.count, Set(newIDs).count == newIDs.count else {
 			return false
 		}
@@ -1068,7 +1285,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			}
 		}
 
-		Motion.animate(duration: Motion.standard, timingFunction: Motion.easeOut) {
+		Motion.animate(duration: Motion.rowRemoval, timingFunction: Motion.easeOut) {
 			tableView.beginUpdates()
 			if !removedIndexes.isEmpty {
 				tableView.removeRows(at: removedIndexes, withAnimation: [.effectFade, .slideUp])
@@ -1138,7 +1355,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 		let measuresNow = rows.count <= Self.rowHeightBatchSize && rowHeightWidth > 0.0
 		for row in rows {
-			guard let article = articles.articleAtRow(row) else {
+			guard let article = article(atTableRow: row) else {
 				continue
 			}
 			rowHeights[ArticleIdentityKey(article)] = nil
@@ -1151,17 +1368,20 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	/// `oldArticles` are the same articles in the same order. A changed article is a new instance.
 	private func rowsWithChangedArticles(comparedWith oldArticles: ArticleArray) -> IndexSet {
-		var rows = IndexSet()
-		for (row, (oldArticle, article)) in zip(oldArticles, articles).enumerated() where oldArticle !== article {
-			rows.insert(row)
+		var changedIDs = Set<String>()
+		for (oldArticle, article) in zip(oldArticles, articles) where oldArticle !== article {
+			changedIDs.insert(article.articleID)
 		}
-		return rows
+		return indexesForArticleIDs(changedIDs)
 	}
 
 	/// For thumbnail choices that change with no failure notification, such as after a network change.
 	private func remeasureRowsWhoseThumbnailChanged() {
 		var rows = IndexSet()
-		for (row, article) in articles.enumerated() {
+		for (row, item) in displayRows.enumerated() {
+			guard let article = item.article else {
+				continue
+			}
 			if let rowHeight = rowHeights[ArticleIdentityKey(article)], rowHeight.showsThumbnail != articleShowsThumbnail(article) {
 				rows.insert(row)
 			}
@@ -1185,19 +1405,33 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		scheduleRowHeightMeasuring(from: 0)
 	}
 
-	/// A shown cell’s width when there is one. Otherwise the width the table gives cells.
+	/// A shown cell’s width when there is one, always bounded by the scroll view's visible width.
 	private func standardCellWidth() -> CGFloat {
+		let maxVisibleWidth: CGFloat?
+		if let scrollView = tableView.enclosingScrollView {
+			let insets = scrollView.contentInsets
+			let visible = floor(scrollView.contentView.bounds.width - insets.left - insets.right)
+			maxVisibleWidth = visible > 0 ? visible : nil
+		} else {
+			maxVisibleWidth = nil
+		}
+
+		let measured: CGFloat
 		let visibleRows = tableView.rows(in: tableView.visibleRect)
 		if visibleRows.length > 0, let cell = tableView.view(atColumn: 0, row: visibleRows.location, makeIfNecessary: false) {
-			return cell.frame.width
+			measured = cell.frame.width
+		} else if tableView.numberOfRows > 0 {
+			measured = tableView.frameOfCell(atColumn: 0, row: 0).width
+		} else if let column = tableView.tableColumns.first {
+			measured = column.width - tableView.intercellSpacing.width
+		} else {
+			measured = 0.0
 		}
-		if tableView.numberOfRows > 0 {
-			return tableView.frameOfCell(atColumn: 0, row: 0).width
+
+		if let maxVisibleWidth {
+			return measured > 0 ? min(measured, maxVisibleWidth) : maxVisibleWidth
 		}
-		guard let column = tableView.tableColumns.first else {
-			return 0.0
-		}
-		return column.width - tableView.intercellSpacing.width
+		return measured
 	}
 
 	/// The visible rows plus a screenful above and below, so scrolling a little doesn’t show estimates.
@@ -1212,7 +1446,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 		var measuredRows = IndexSet()
 		for row in nearbyRows.location..<NSMaxRange(nearbyRows) {
-			guard let article = articles.articleAtRow(row), measuredRowHeight(for: article) == nil else {
+			guard let article = article(atTableRow: row), measuredRowHeight(for: article) == nil else {
 				continue
 			}
 			measureRowHeight(for: article)
@@ -1245,9 +1479,8 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 		var measuredRows = IndexSet()
 		var row = startRow
-		while row < articles.count && measuredRows.count < Self.rowHeightBatchSize {
-			let article = articles[row]
-			if measuredRowHeight(for: article) == nil {
+		while row < displayRows.count && measuredRows.count < Self.rowHeightBatchSize {
+			if let article = displayRows[row].article, measuredRowHeight(for: article) == nil {
 				measureRowHeight(for: article)
 				measuredRows.insert(row)
 			}
@@ -1257,7 +1490,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		if !measuredRows.isEmpty {
 			noteHeightOfRowsKeepingScrollPosition(measuredRows)
 		}
-		if row < articles.count {
+		if row < displayRows.count {
 			scheduleRowHeightMeasuring(from: row)
 		}
 	}
@@ -1352,24 +1585,28 @@ extension TimelineViewController: NSUserInterfaceValidations {
 
 extension TimelineViewController: NSTableViewDataSource {
 	func numberOfRows(in tableView: NSTableView) -> Int {
-		return articles.count
+		return displayRows.count
 	}
 
 	func tableView(_ tableView: NSTableView, objectValueFor tableColumn: NSTableColumn?, row: Int) -> Any? {
-		return articles.articleAtRow(row) ?? nil
+		return article(atTableRow: row)
 	}
 
 	func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-		guard let article = articles.articleAtRow(row) else {
+		guard let article = article(atTableRow: row) else {
 			return nil
 		}
 		return ArticlePasteboardWriter(article: article)
 	}
 
 	func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-		// Keeping -[NSTableViewDelegate tableView:heightOfRow:] implemented fixes
-		// an issue that the bottom inset of NSTableView disappears on macOS Monterey.
-		guard layout == .standard, let article = articles.articleAtRow(row) else {
+		guard row >= 0, row < displayRows.count else {
+			return tableView.rowHeight
+		}
+		if displayRows[row].isSectionHeader {
+			return TimelineSectionHeaderCellView.rowHeight
+		}
+		guard layout == .standard, let article = displayRows[row].article else {
 			return tableView.rowHeight
 		}
 		if let height = measuredRowHeight(for: article) {
@@ -1404,9 +1641,15 @@ extension TimelineViewController: TimelineTableViewRowHeightDelegate {
 extension TimelineViewController: NSTableViewDelegate {
 	private static let rowViewIdentifier = NSUserInterfaceItemIdentifier(rawValue: "timelineRow")
 
+	func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+		guard row >= 0, row < displayRows.count else {
+			return false
+		}
+		return !displayRows[row].isSectionHeader
+	}
+
 	func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
 		if layout == .column {
-			// The standard row view suits column layout. TimelineTableRowView only knows the standard cell.
 			return nil
 		}
 		let rowView: TimelineTableRowView
@@ -1416,28 +1659,45 @@ extension TimelineViewController: NSTableViewDelegate {
 			rowView = TimelineTableRowView()
 			rowView.identifier = TimelineViewController.rowViewIdentifier
 		}
-		// Rows change only by reloading, which asks for every row view again, so a former last row doesn’t keep this.
 		rowView.isLastRow = row == tableView.numberOfRows - 1
+		rowView.isManagementMode = isManagementMode
+		if row >= 0, row < displayRows.count {
+			let isSection = displayRows[row].isSectionHeader
+			rowView.isSectionHeaderRow = isSection
+			rowView.isGroupRowStyle = isSection
+		}
 		return rowView
 	}
 
 	private static let timelineCellIdentifier = NSUserInterfaceItemIdentifier(rawValue: "timelineCell")
 
 	func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-		let cellView = layout == .column ? columnCellView(for: tableColumn, row: row) : standardCellView(for: row)
-		if let cellView {
-			applyReadFading(to: cellView, row: row)
+		guard row >= 0, row < displayRows.count else {
+			return nil
 		}
+		if case .sectionHeader(let title) = displayRows[row] {
+			let headerCell: TimelineSectionHeaderCellView
+			if let reused = tableView.makeView(withIdentifier: TimelineSectionHeaderCellView.identifier, owner: nil) as? TimelineSectionHeaderCellView {
+				headerCell = reused
+			} else {
+				headerCell = TimelineSectionHeaderCellView()
+				headerCell.identifier = TimelineSectionHeaderCellView.identifier
+			}
+			headerCell.isManagementMode = isManagementMode
+			headerCell.title = title
+			return headerCell
+		}
+
+		let cellView = layout == .column ? columnCellView(for: tableColumn, row: row) : standardCellView(for: row)
 		return cellView
 	}
 
 	private func standardCellView(for row: Int) -> NSView {
 		func configure(_ cell: TimelineTableCellView) {
 			cell.cellAppearance = showIcons ? cellAppearanceWithIcon : cellAppearance
-			if let article = articles.articleAtRow(row) {
+			if let article = article(atTableRow: row) {
 				configureTimelineCell(cell, article: article)
 				if measuredRowHeight(for: article) == nil {
-					// Measured after layout, before it draws.
 					tableView.needsLayout = true
 				}
 			} else {
@@ -1457,17 +1717,24 @@ extension TimelineViewController: NSTableViewDelegate {
 	}
 
 	func tableViewSelectionDidChange(_ notification: Notification) {
-		applyReadFadingToAvailableRows()
-
 		if selectedArticles.isEmpty {
 			selectionDidChange(nil)
+			flushDeferredReadRemovalsIfNeeded()
 			return
 		}
 
-		if selectedArticles.count == 1 {
-			let article = selectedArticles.first!
+		if selectedArticles.count == 1, let article = selectedArticles.first {
 			if !article.status.read {
 				markArticles(Set([article]), statusKey: .read, flag: true)
+				if shouldDeferReadRemoval {
+					pendingDeferredReadRemovalIDs.insert(article.articleID)
+				}
+			}
+			// Remove previously read items in Unread / filtered mode once user moves to another article.
+			flushDeferredReadRemovalsIfNeeded()
+
+			if !isProgrammaticSelection {
+				delegate?.timelineDidActivateArticle(self, article: article)
 			}
 		}
 
@@ -1542,28 +1809,60 @@ extension TimelineViewController: NSTableViewDelegate {
 	}
 
 	func tableView(_ tableView: NSTableView, rowActionsForRow row: Int, edge: NSTableView.RowActionEdge) -> [NSTableViewRowAction] {
-
-		guard let article = articles.articleAtRow(row) else {
+		guard let article = article(atTableRow: row) else {
 			return []
 		}
 
 		switch edge {
 		case .leading:
-			let action = NSTableViewRowAction(style: .regular, title: article.status.read ? "Unread" : "Read") { (_, _) in
-				self.toggleArticleRead(article)
+			guard !article.isTrashedArticle else {
+				return []
+			}
+			let action = NSTableViewRowAction(style: .regular, title: article.status.read ? NSLocalizedString("Unread", comment: "Swipe unread") : NSLocalizedString("Read", comment: "Swipe read")) { [weak self] (_, _) in
+				self?.toggleArticleRead(article)
 				tableView.rowActionsVisible = false
 			}
+			action.backgroundColor = DesignTokens.Colors.gestureReadToggle
 			action.image = article.status.read ? Assets.Images.swipeMarkUnread : Assets.Images.swipeMarkRead
 			return [action]
 
 		case .trailing:
-			let action = NSTableViewRowAction(style: .regular, title: article.status.starred ? "Unstar" : "Star") { (_, _) in
-				self.toggleArticleStarred(article)
+			if article.isTrashedArticle {
+				let deleteAction = NSTableViewRowAction(style: .destructive, title: NSLocalizedString("Delete", comment: "Swipe delete permanently")) { [weak self] (_, _) in
+					self?.performQuickAction(.deletePermanently, for: article)
+					tableView.rowActionsVisible = false
+				}
+				deleteAction.backgroundColor = DesignTokens.Colors.gestureDelete
+				deleteAction.image = NSImage(systemSymbolName: "trash.fill", accessibilityDescription: "Delete")
+
+				let restoreAction = NSTableViewRowAction(style: .regular, title: NSLocalizedString("Restore", comment: "Swipe restore")) { [weak self] (_, _) in
+					self?.performQuickAction(.restoreFromTrash, for: article)
+					tableView.rowActionsVisible = false
+				}
+				restoreAction.backgroundColor = DesignTokens.Colors.accentAction
+				restoreAction.image = NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: "Restore")
+				return [deleteAction, restoreAction]
+			}
+
+			var actions = [NSTableViewRowAction]()
+			if article.canMoveToTrash {
+				let trashAction = NSTableViewRowAction(style: .destructive, title: NSLocalizedString("Trash", comment: "Swipe move to trash")) { [weak self] (_, _) in
+					self?.performQuickAction(.moveToTrash, for: article)
+					tableView.rowActionsVisible = false
+				}
+				trashAction.backgroundColor = DesignTokens.Colors.gestureDelete
+				trashAction.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Trash")
+				actions.append(trashAction)
+			}
+
+			let archiveAction = NSTableViewRowAction(style: .regular, title: article.status.starred ? NSLocalizedString("Unarchive", comment: "Swipe unarchive") : NSLocalizedString("Archive", comment: "Swipe archive")) { [weak self] (_, _) in
+				self?.toggleArticleStarred(article)
 				tableView.rowActionsVisible = false
 			}
-			action.backgroundColor = Assets.Colors.star
-			action.image = article.status.starred ? Assets.Images.swipeMarkUnstarred : Assets.Images.swipeMarkStarred
-			return [action]
+			archiveAction.backgroundColor = DesignTokens.Colors.semanticArchive
+			archiveAction.image = NSImage(systemSymbolName: article.status.starred ? "archivebox" : "archivebox.fill", accessibilityDescription: "Archive")
+			actions.append(archiveAction)
+			return actions
 
 		@unknown default:
 			Self.logger.error("TimelineViewController: unknown edge \(edge.rawValue, privacy: .public)")
@@ -1573,23 +1872,58 @@ extension TimelineViewController: NSTableViewDelegate {
 	}
 }
 
-// MARK: - Private
+// MARK: - Width Sync
 
-private extension TimelineViewController {
+extension TimelineViewController {
 
-	/// The table doesn’t shrink by itself when the pane narrows after leaving column layout.
-	func fitTableViewToVisibleWidthInStandardLayout() {
-		guard layout == .standard, let scrollView = tableView.enclosingScrollView else {
+	@objc private func handleClipViewFrameDidChange(_ notification: Notification) {
+		fitTableViewToVisibleWidthInStandardLayout()
+	}
+
+	/// Keeps the table view, its column, and every visible row strictly fitted to the visible pane width.
+	func fitTableViewToVisibleWidthInStandardLayout(forceRowRelayout: Bool = false) {
+		guard isViewLoaded, layout == .standard, let scrollView = tableView.enclosingScrollView else {
 			return
 		}
 		let contentInsets = scrollView.contentInsets
-		let visibleWidth = scrollView.contentView.bounds.width - contentInsets.left - contentInsets.right
-		guard visibleWidth > 0, tableView.frame.width != visibleWidth else {
+		let visibleWidth = floor(scrollView.contentView.bounds.width - contentInsets.left - contentInsets.right)
+		guard visibleWidth > 0 else {
 			return
 		}
-		tableView.setFrameSize(NSSize(width: visibleWidth, height: tableView.frame.height))
-		tableView.sizeLastColumnToFit()
+		standardColumn?.maxWidth = CGFloat.greatestFiniteMagnitude
+		var widthChanged = false
+		if abs(tableView.frame.width - visibleWidth) > 0.5 {
+			tableView.setFrameSize(NSSize(width: visibleWidth, height: tableView.frame.height))
+			widthChanged = true
+		}
+		if let col = standardColumn, abs(col.width - visibleWidth) > 0.5 {
+			col.width = visibleWidth
+			widthChanged = true
+		}
+		if widthChanged || forceRowRelayout {
+			tableView.sizeLastColumnToFit()
+			tableView.enumerateAvailableRowViews { rowView, _ in
+				if abs(rowView.frame.width - visibleWidth) > 0.5 {
+					rowView.setFrameSize(NSSize(width: visibleWidth, height: rowView.frame.height))
+				}
+				if let cell = rowView.view(atColumn: 0) as? NSView {
+					if abs(cell.frame.width - visibleWidth) > 0.5 {
+						cell.setFrameSize(NSSize(width: visibleWidth, height: cell.frame.height))
+					}
+					cell.needsLayout = true
+				}
+				rowView.needsLayout = true
+			}
+			updateRowHeightWidth()
+			measureRowHeightsNearVisibleRows()
+			tableView.layoutSubtreeIfNeeded()
+		}
 	}
+}
+
+// MARK: - Private
+
+private extension TimelineViewController {
 
 	/// Returns true if it scrolled. Callers should skip further scrolling then,
 	/// since the animation hasn’t updated the visible rect yet.
@@ -1629,7 +1963,7 @@ private extension TimelineViewController {
 			return nil
 		}
 		for candidateRow in stride(from: row - 1, through: 0, by: -1) {
-			if let article = articles.articleAtRow(candidateRow), !deletedArticleIDs.contains(article.articleID) {
+			if let article = article(atTableRow: candidateRow), !deletedArticleIDs.contains(article.articleID) {
 				return article.articleID
 			}
 		}
@@ -1637,11 +1971,11 @@ private extension TimelineViewController {
 	}
 
 	func survivingArticleIDBelow(row: Int, excluding deletedArticleIDs: Set<String>) -> String? {
-		guard row + 1 < articles.count else {
+		guard row + 1 < displayRows.count else {
 			return nil
 		}
-		for candidateRow in (row + 1)..<articles.count {
-			if let article = articles.articleAtRow(candidateRow), !deletedArticleIDs.contains(article.articleID) {
+		for candidateRow in (row + 1)..<displayRows.count {
+			if let article = article(atTableRow: candidateRow), !deletedArticleIDs.contains(article.articleID) {
 				return article.articleID
 			}
 		}
@@ -1653,21 +1987,34 @@ private extension TimelineViewController {
 			guard let self else {
 				return
 			}
-			guard !self.articles.isEmpty else {
+			guard !self.displayRows.isEmpty else {
 				self.tableView.deselectAll(self)
 				self.selectionDidChange(nil)
 				return
 			}
 
-			let targetRow: Int
+			var targetRow: Int?
 			if let preferredArticleID, let matchedRow = self.indexesForArticleIDs([preferredArticleID]).first {
 				targetRow = matchedRow
 			} else {
-				targetRow = min(max(0, fallbackRow), self.articles.count - 1)
+				let clamped = min(max(0, fallbackRow), self.displayRows.count - 1)
+				if self.displayRows[clamped].article != nil {
+					targetRow = clamped
+				} else {
+					targetRow = self.firstArticleTableRow()
+				}
 			}
 
-			self.tableView.selectRow(targetRow)
-			self.tableView.scrollRowToVisible(targetRow)
+			guard let resolvedRow = targetRow else {
+				self.tableView.deselectAll(self)
+				self.selectionDidChange(nil)
+				return
+			}
+
+			self.isProgrammaticSelection = true
+			self.tableView.selectRow(resolvedRow)
+			self.isProgrammaticSelection = false
+			self.tableView.scrollRowToVisible(resolvedRow)
 			if self.selectedArticles.count == 1, let article = self.selectedArticles.first, !article.status.read {
 				markArticles(Set([article]), statusKey: .read, flag: true)
 			}
@@ -1781,15 +2128,11 @@ private extension TimelineViewController {
 
 	func updateArticleRowMap() {
 		var rowMap = [String: [Int]]()
-		var index = 0
-		for article in articles {
-			if var indexes = rowMap[article.articleID] {
-				indexes.append(index)
-				rowMap[article.articleID] = indexes
-			} else {
-				rowMap[article.articleID] = [index]
+		for (index, row) in displayRows.enumerated() {
+			guard let article = row.article else {
+				continue
 			}
-			index += 1
+			rowMap[article.articleID, default: []].append(index)
 		}
 		articleRowMap = rowMap
 	}
@@ -1844,10 +2187,173 @@ private extension TimelineViewController {
 
 	// MARK: - Appearance Change
 
+	private var shouldDeferReadRemoval: Bool {
+		if representedObjects?.count == 1, let first = representedObjects?.first as? SidebarItem {
+			if first.defaultReadFilterType == .alwaysRead {
+				return true
+			}
+		}
+		return isReadFiltered == true
+	}
+
+	private func firstArticleTableRow() -> Int? {
+		displayRows.firstIndex { $0.article != nil }
+	}
+
+	private func applyManagementModeAppearance(animated: Bool) {
+		guard isViewLoaded else {
+			return
+		}
+		tableView.backgroundColor = isManagementMode ? DesignTokens.Colors.surfaceCanvas : DesignTokens.Colors.surfaceListPane
+		updateCellAppearances()
+		rowHeights.removeAll()
+
+		let updateVisibleRows = {
+			self.fitTableViewToVisibleWidthInStandardLayout(forceRowRelayout: true)
+			self.tableView.enumerateAvailableRowViews { rowView, _ in
+				if let timelineRow = rowView as? TimelineTableRowView {
+					timelineRow.isManagementMode = self.isManagementMode
+				}
+				if let cell = rowView.view(atColumn: 0) as? TimelineTableCellView {
+					cell.cellAppearance = self.cellAppearance
+					cell.needsLayout = true
+				} else if let sectionHeader = rowView.view(atColumn: 0) as? TimelineSectionHeaderCellView {
+					sectionHeader.isManagementMode = self.isManagementMode
+					sectionHeader.needsLayout = true
+				}
+				rowView.needsLayout = true
+			}
+			if !self.displayRows.isEmpty {
+				self.tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<self.displayRows.count))
+			}
+			self.tableView.layoutSubtreeIfNeeded()
+		}
+
+		// Update row appearances synchronously with zero implicit layer animation so thumbnails,
+		// text, and selection boxes stay pixel-locked to the middle pane's border on every frame
+		// of the split view's easeLayout transition instead of drifting with the 3rd pane edge.
+		NSAnimationContext.beginGrouping()
+		NSAnimationContext.current.duration = 0
+		updateVisibleRows()
+		NSAnimationContext.endGrouping()
+	}
+
+	private func densityDidChange() {
+		guard isViewLoaded else {
+			return
+		}
+		updateCellAppearances()
+		updateEstimatedRowHeight()
+		rowHeights.removeAll()
+		performBlockAndRestoreSelection {
+			tableView.reloadData()
+		}
+	}
+
+	private func rebuildDisplayRowsOnly() {
+		let sourceArticles = filteredArticles
+		guard layout == .standard, sortParameters.key == .date, !sourceArticles.isEmpty else {
+			displayRows = sourceArticles.map { .article($0) }
+			articleRowMap = [:]
+			return
+		}
+
+		let calendar = Calendar.current
+		let now = Date()
+		let weekAgo = calendar.date(byAdding: .day, value: -7, to: now)
+		let lastMonth = calendar.date(byAdding: .month, value: -1, to: now)
+
+		var rows = [TimelineDisplayRow]()
+		var lastSectionTitle: String?
+
+		for article in sourceArticles {
+			let date = article.logicalDatePublished
+			let title: String
+			if calendar.isDateInToday(date) {
+				title = NSLocalizedString("Today", comment: "Time section Today")
+			} else if calendar.isDateInYesterday(date) {
+				title = NSLocalizedString("Yesterday", comment: "Time section Yesterday")
+			} else if let weekAgo, date >= weekAgo, date <= now {
+				title = NSLocalizedString("This Week", comment: "Time section This Week")
+			} else if calendar.isDate(date, equalTo: now, toGranularity: .month) {
+				title = NSLocalizedString("This Month", comment: "Time section This Month")
+			} else if let lastMonth, calendar.isDate(date, equalTo: lastMonth, toGranularity: .month) {
+				title = NSLocalizedString("Last Month", comment: "Time section Last Month")
+			} else {
+				title = String(calendar.component(.year, from: date))
+			}
+
+			if title != lastSectionTitle {
+				rows.append(.sectionHeader(title))
+				lastSectionTitle = title
+			}
+			rows.append(.article(article))
+		}
+
+		displayRows = rows
+		articleRowMap = [:]
+	}
+
+	private func rebuildDisplayRowsAndReload(animated: Bool) {
+		let oldRows = displayRows
+		let savedSelection = selectedArticleIDs()
+		rebuildDisplayRowsOnly()
+		rowHeights.removeAll()
+		if animated, applyAnimatedDisplayRowDiffIfEligible(from: oldRows, to: displayRows) {
+			restoreSelection(savedSelection)
+		} else {
+			tableView.reloadData()
+			restoreSelection(savedSelection)
+		}
+	}
+
+	private func performQuickAction(_ action: TimelineRowQuickAction, for article: Article) {
+		switch action {
+		case .toggleRead:
+			toggleArticleRead(article)
+		case .toggleArchive:
+			toggleArticleStarred(article)
+		case .moveToTrash:
+			Task { @MainActor in
+				do {
+					try await TrashRetentionManager.shared.moveToTrash([article])
+				} catch {
+					NSApplication.shared.presentError(error)
+				}
+			}
+		case .restoreFromTrash:
+			Task { @MainActor in
+				do {
+					try await TrashRetentionManager.shared.restoreFromTrash([article])
+				} catch {
+					NSApplication.shared.presentError(error)
+				}
+			}
+		case .deletePermanently:
+			Task { @MainActor in
+				do {
+					try await TrashRetentionManager.shared.deletePermanently([article])
+				} catch {
+					NSApplication.shared.presentError(error)
+				}
+			}
+		}
+	}
+
 	private func updateCellAppearances() {
 		let iconSize = AppDefaults.timelineIconSize
-		cellAppearance = TimelineCellAppearance(showIcon: false, textSize: textSize, iconSize: iconSize, numberOfLines: numberOfLines, showsFullTitles: showFullTitles, feedNameAndDateAboveTitle: feedNameAndDateAboveTitle, showsLargeThumbnails: thumbnailsDisplay == .large)
-		cellAppearanceWithIcon = TimelineCellAppearance(showIcon: true, textSize: textSize, iconSize: iconSize, numberOfLines: numberOfLines, showsFullTitles: showFullTitles, feedNameAndDateAboveTitle: feedNameAndDateAboveTitle, showsLargeThumbnails: thumbnailsDisplay == .large)
+		cellAppearance = TimelineCellAppearance(
+			density: density,
+			isManagementMode: isManagementMode,
+			showIcon: false,
+			textSize: textSize,
+			iconSize: iconSize,
+			numberOfLines: numberOfLines,
+			showsFullTitles: showFullTitles,
+			feedNameAndDateAboveTitle: false,
+			showsLargeThumbnails: density == .editorial
+		)
+		cellAppearanceWithIcon = cellAppearance
 	}
 
 	private func cellAppearanceSettingDidChange() {
@@ -1948,6 +2454,8 @@ private extension TimelineViewController {
 
 	func selectArticles(_ articleIDs: [String]) {
 		let indexesToSelect = indexesForArticleIDs(Set(articleIDs))
+		isProgrammaticSelection = true
+		defer { isProgrammaticSelection = false }
 		if indexesToSelect.isEmpty {
 			tableView.deselectAll(self)
 			return

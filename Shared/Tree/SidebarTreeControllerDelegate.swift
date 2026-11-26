@@ -68,6 +68,12 @@ private extension SidebarTreeControllerDelegate {
 		var children = [AnyObject]()
 
 		for feed in container.topLevelFeeds {
+			#if os(macOS)
+			// Synthetic feeds (Inbox / Newsletter / Trash) live in the top System Collections section on macOS.
+			if feed.isSynthetic {
+				continue
+			}
+			#endif
 			if let sidebarItemID = feed.sidebarItemID, !(!filterExceptions.contains(sidebarItemID) && isReadFiltered && feed.unreadCount == 0) {
 				children.append(feed)
 			}
@@ -134,7 +140,20 @@ private extension SidebarTreeControllerDelegate {
 	}
 
 	func sortedAccountNodes(_ parent: Node) -> [Node] {
-		let nodes = AccountManager.shared.sortedActiveAccounts.compactMap { (account) -> Node? in
+		let activeAccounts = AccountManager.shared.sortedActiveAccounts
+		#if os(macOS)
+		// Hide completely empty accounts (with no non-synthetic feeds and no folders) when another active account has subscriptions.
+		let nonEmptyAccounts = activeAccounts.filter { account in
+			let hasRSSFeed = account.topLevelFeeds.contains { !$0.isSynthetic }
+			let hasFolder = !(account.folders?.isEmpty ?? true)
+			return hasRSSFeed || hasFolder
+		}
+		let accountsToShow = nonEmptyAccounts.isEmpty ? activeAccounts : nonEmptyAccounts
+		#else
+		let accountsToShow = activeAccounts
+		#endif
+
+		let nodes = accountsToShow.compactMap { (account) -> Node? in
 			let accountNode = parent.existingOrNewChildNode(with: account)
 			accountNode.canHaveChildNodes = true
 			accountNode.isGroupItem = true

@@ -16,7 +16,7 @@ extension TimelineViewController {
 	func contextualMenuForClickedRows() -> NSMenu? {
 
 		let row = tableView.clickedRow
-		guard row != -1, let article = articles.articleAtRow(row) else {
+		guard row != -1, let article = article(atTableRow: row) else {
 			return nil
 		}
 
@@ -64,11 +64,23 @@ extension TimelineViewController {
 		markArticles(articles, starred: false)
 	}
 
-	@objc func selectFeedInSidebarFromContextualMenu(_ sender: Any?) {
-		guard let menuItem = sender as? NSMenuItem, let feed = menuItem.representedObject as? Feed else {
+	@objc func moveArticlesToInboxFromContextualMenu(_ sender: Any?) {
+		guard let articles = articles(from: sender) else {
 			return
 		}
-		delegate?.timelineRequestedFeedSelection(self, feed: feed)
+		let urls = articles.compactMap { inboxSaveURL(for: $0) }
+		guard !urls.isEmpty else {
+			return
+		}
+		Task { @MainActor in
+			for url in urls {
+				do {
+					try await ReadLaterManager.shared.saveLink(url: url)
+				} catch {
+					NSApplication.shared.presentError(error)
+				}
+			}
+		}
 	}
 
 	@objc func markAllInFeedAsRead(_ sender: Any?) {
@@ -214,6 +226,10 @@ private extension TimelineViewController {
 		if articles.anyArticleIsReadAndCanMarkUnread() {
 			menu.addItem(markUnreadMenuItem(articles))
 		}
+		let rssArticlesForInbox = articles.filter { !$0.isSyntheticContent && inboxSaveURL(for: $0) != nil }
+		if !rssArticlesForInbox.isEmpty {
+			menu.addItem(moveToInboxMenuItem(rssArticlesForInbox))
+		}
 		if articles.anyArticleIsUnstarred() {
 			menu.addItem(markStarredMenuItem(articles))
 		}
@@ -227,15 +243,9 @@ private extension TimelineViewController {
 			menu.addItem(markBelowReadMenuItem(articles))
 		}
 
-		menu.addSeparatorIfNeeded()
-
-		if articles.count == 1, let feed = articles.first!.feed {
-			if !(representedObjects?.contains(where: { $0 as? Feed == feed }) ?? false) {
-				menu.addItem(selectFeedInSidebarMenuItem(feed))
-			}
-			if let markAllMenuItem = markAllAsReadMenuItem(feed) {
-				menu.addItem(markAllMenuItem)
-			}
+		if articles.count == 1, let feed = articles.first!.feed, let markAllMenuItem = markAllAsReadMenuItem(feed) {
+			menu.addSeparatorIfNeeded()
+			menu.addItem(markAllMenuItem)
 		}
 
 		if articles.count == 1, let link = articles.first!.preferredLink {
@@ -243,10 +253,6 @@ private extension TimelineViewController {
 			menu.addItem(openInBrowserMenuItem(link))
 			menu.addSeparatorIfNeeded()
 			menu.addItem(copyArticleURLMenuItem(link))
-
-			if let externalLink = articles.first?.externalLink, externalLink != link {
-				menu.addItem(copyExternalURLMenuItem(externalLink))
-			}
 		}
 
 		menu.addSeparatorIfNeeded()
@@ -309,12 +315,16 @@ private extension TimelineViewController {
 		menuItem(NSLocalizedString("Mark as Unread", comment: "Command"), #selector(markArticlesUnreadFromContextualMenu(_:)), articles)
 	}
 
+	func moveToInboxMenuItem(_ articles: [Article]) -> NSMenuItem {
+		menuItem(NSLocalizedString("Move into Inbox", comment: "Command"), #selector(moveArticlesToInboxFromContextualMenu(_:)), articles)
+	}
+
 	func markStarredMenuItem(_ articles: [Article]) -> NSMenuItem {
-		menuItem(NSLocalizedString("Mark as Starred", comment: "Command"), #selector(markArticlesStarredFromContextualMenu(_:)), articles)
+		menuItem(NSLocalizedString("Move into Archive", comment: "Command"), #selector(markArticlesStarredFromContextualMenu(_:)), articles)
 	}
 
 	func markUnstarredMenuItem(_ articles: [Article]) -> NSMenuItem {
-		menuItem(NSLocalizedString("Mark as Unstarred", comment: "Command"), #selector(markArticlesUnstarredFromContextualMenu(_:)), articles)
+		menuItem(NSLocalizedString("Remove from Archive", comment: "Command"), #selector(markArticlesUnstarredFromContextualMenu(_:)), articles)
 	}
 
 	func markAboveReadMenuItem(_ articles: [Article]) -> NSMenuItem {
@@ -323,12 +333,6 @@ private extension TimelineViewController {
 
 	func markBelowReadMenuItem(_ articles: [Article]) -> NSMenuItem {
 		menuItem(NSLocalizedString("Mark Below as Read", comment: "Command"), #selector(markBelowArticlesReadFromContextualMenu(_:)), articles)
-	}
-
-	func selectFeedInSidebarMenuItem(_ feed: Feed) -> NSMenuItem {
-		let localizedMenuText = NSLocalizedString("Select “%@” in Sidebar", comment: "Command")
-		let formattedMenuText = NSString.localizedStringWithFormat(localizedMenuText as NSString, feed.nameForDisplay)
-		return menuItem(formattedMenuText as String, #selector(selectFeedInSidebarFromContextualMenu(_:)), feed)
 	}
 
 	func markAllAsReadMenuItem(_ feed: Feed) -> NSMenuItem? {
@@ -343,7 +347,6 @@ private extension TimelineViewController {
 	}
 
 	func openInBrowserMenuItem(_ urlString: String) -> NSMenuItem {
-
 		return menuItem(NSLocalizedString("Open in Browser", comment: "Command"), #selector(openInBrowserFromContextualMenu(_:)), urlString)
 	}
 
@@ -351,8 +354,15 @@ private extension TimelineViewController {
 		return menuItem(NSLocalizedString("Copy Article URL", comment: "Command"), #selector(copyURLFromContextualMenu(_:)), urlString)
 	}
 
-	func copyExternalURLMenuItem(_ urlString: String) -> NSMenuItem {
-		return menuItem(NSLocalizedString("Copy External URL", comment: "Command"), #selector(copyURLFromContextualMenu(_:)), urlString)
+	func inboxSaveURL(for article: Article) -> URL? {
+		guard let rawLink = article.preferredLink?.trimmingCharacters(in: .whitespacesAndNewlines),
+			  !rawLink.isEmpty,
+			  let url = URL(string: rawLink),
+			  let scheme = url.scheme?.lowercased(),
+			  scheme == "http" || scheme == "https" else {
+			return nil
+		}
+		return url
 	}
 
 	func menuItem(_ title: String, _ action: Selector, _ representedObject: Any) -> NSMenuItem {

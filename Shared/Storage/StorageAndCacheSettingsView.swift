@@ -45,6 +45,27 @@ struct StorageAndCacheSettingsView: View {
 	var body: some View {
 		Form {
 			Section {
+				#if os(macOS)
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Keep Unread Articles", comment: "Unread article retention picker"),
+					selection: $unreadRetention,
+					options: ArticleRetentionPeriod.unreadCases.map { .init(value: $0, title: $0.displayName) }
+				)
+				.onChange(of: unreadRetention) { _, newValue in
+					StorageRetentionManager.shared.unreadRetention = newValue
+					statusMessage = NSLocalizedString("Unread article retention updated.", comment: "Unread retention updated")
+				}
+
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Keep Read Articles", comment: "Read article retention picker"),
+					selection: $readRetention,
+					options: ArticleRetentionPeriod.readCases.map { .init(value: $0, title: $0.displayName) }
+				)
+				.onChange(of: readRetention) { _, newValue in
+					StorageRetentionManager.shared.readRetention = newValue
+					statusMessage = NSLocalizedString("Read article retention updated.", comment: "Read retention updated")
+				}
+				#else
 				Picker(NSLocalizedString("Keep Unread Articles", comment: "Unread article retention picker"), selection: $unreadRetention) {
 					ForEach(ArticleRetentionPeriod.unreadCases) { period in
 						Text(period.displayName).tag(period)
@@ -64,6 +85,7 @@ struct StorageAndCacheSettingsView: View {
 					StorageRetentionManager.shared.readRetention = newValue
 					statusMessage = NSLocalizedString("Read article retention updated.", comment: "Read retention updated")
 				}
+				#endif
 			} header: {
 				Text(NSLocalizedString("Article Retention (RSS)", comment: "RSS article retention section"))
 			} footer: {
@@ -95,6 +117,14 @@ struct StorageAndCacheSettingsView: View {
 				}
 
 				HStack {
+					Text(NSLocalizedString("Offline Archive Storage", comment: "Archive offline storage row"))
+					Spacer()
+					Text(String(format: NSLocalizedString("%d saved articles", comment: "Archive saved articles count"), ArchiveStorage.shared.archivedFolderCount))
+						.foregroundStyle(.secondary)
+						.monospacedDigit()
+				}
+
+				HStack {
 					Text(NSLocalizedString("Total Local Storage", comment: "Total storage row"))
 						.fontWeight(.medium)
 					Spacer()
@@ -105,6 +135,29 @@ struct StorageAndCacheSettingsView: View {
 					}
 				}
 
+				#if os(macOS)
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Image Cache Size Limit", comment: "Image cache size limit picker"),
+					selection: $imageCacheMaxMB,
+					options: StorageRetentionManager.imageCacheSizeOptionsMB.map { .init(value: $0, title: "\($0) MB") }
+				)
+				.onChange(of: imageCacheMaxMB) { _, newValue in
+					StorageRetentionManager.shared.imageCacheMaxMegabytes = newValue
+					pruneImagesQuietly()
+				}
+
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Expire Unused Images After", comment: "Image cache age limit picker"),
+					selection: $imageCacheMaxAgeDays,
+					options: StorageRetentionManager.imageCacheAgeOptionsDays.map {
+						.init(value: $0, title: String(format: NSLocalizedString("%d Days", comment: "Days count format"), $0))
+					}
+				)
+				.onChange(of: imageCacheMaxAgeDays) { _, newValue in
+					StorageRetentionManager.shared.imageCacheMaxAgeDays = newValue
+					pruneImagesQuietly()
+				}
+				#else
 				Picker(NSLocalizedString("Image Cache Size Limit", comment: "Image cache size limit picker"), selection: $imageCacheMaxMB) {
 					ForEach(StorageRetentionManager.imageCacheSizeOptionsMB, id: \.self) { mb in
 						Text("\(mb) MB").tag(mb)
@@ -124,6 +177,7 @@ struct StorageAndCacheSettingsView: View {
 					StorageRetentionManager.shared.imageCacheMaxAgeDays = newValue
 					pruneImagesQuietly()
 				}
+				#endif
 
 				Button {
 					applyRetentionAndCompact()
@@ -159,6 +213,17 @@ struct StorageAndCacheSettingsView: View {
 			}
 
 			Section {
+				#if os(macOS)
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Auto-Cleanup Cycle", comment: "iCloud auto cleanup cycle picker"),
+					selection: $cloudKitCleanUpInterval,
+					options: CloudKitAutoCleanUpInterval.allCases.map { .init(value: $0, title: $0.displayName) }
+				)
+				.onChange(of: cloudKitCleanUpInterval) { _, newValue in
+					StorageRetentionManager.shared.cloudKitAutoCleanUpInterval = newValue
+					statusMessage = NSLocalizedString("iCloud auto-cleanup schedule updated.", comment: "iCloud schedule updated")
+				}
+				#else
 				Picker(NSLocalizedString("Auto-Cleanup Cycle", comment: "iCloud auto cleanup cycle picker"), selection: $cloudKitCleanUpInterval) {
 					ForEach(CloudKitAutoCleanUpInterval.allCases) { interval in
 						Text(interval.displayName).tag(interval)
@@ -168,6 +233,7 @@ struct StorageAndCacheSettingsView: View {
 					StorageRetentionManager.shared.cloudKitAutoCleanUpInterval = newValue
 					statusMessage = NSLocalizedString("iCloud auto-cleanup schedule updated.", comment: "iCloud schedule updated")
 				}
+				#endif
 
 				Toggle(NSLocalizedString("Also Clean Up Old Read Status Records", comment: "Clean stale statuses toggle"), isOn: $cloudKitDeleteStaleStatuses)
 					.onChange(of: cloudKitDeleteStaleStatuses) { _, newValue in

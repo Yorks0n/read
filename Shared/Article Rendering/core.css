@@ -14,20 +14,20 @@ html {
 	scrollbar-gutter: stable;
 }
 
-/* Subtle editorial page settle when an article renders. */
-@keyframes nnwArticleSettle {
+/* Article switch: the header (source, title, meta) appears immediately; the body
+   content (primary media, text, images, enclosures) fades in quickly. Opacity only —
+   no translate/scale, so nothing appears to resize or move while settling. */
+@keyframes nnwArticleBodyFadeIn {
 	from {
 		opacity: 0;
-		transform: translateY(4px);
 	}
 	to {
 		opacity: 1;
-		transform: none;
 	}
 }
 
-.nnw-reader-article {
-	animation: nnwArticleSettle var(--motion-fast) var(--motion-ease-out) both;
+.nnw-reader-article > :not(header) {
+	animation: nnwArticleBodyFadeIn var(--motion-fast) var(--motion-ease-out) both;
 }
 
 /* Smooth fade-in for network images as they finish decoding; cached images appear immediately. */
@@ -221,7 +221,7 @@ img[src*="/img/social/"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.nnw-reader-article {
+	.nnw-reader-article > :not(header) {
 		animation: none;
 	}
 

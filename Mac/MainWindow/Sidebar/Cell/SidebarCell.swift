@@ -69,6 +69,7 @@ final class SidebarCell: NSTableCellView {
 		textField.isEditable = false
 		textField.lineBreakMode = .byTruncatingTail
 		textField.allowsDefaultTighteningForTruncation = false
+		textField.textColor = DesignTokens.Colors.textPrimary
 		return textField
 	}()
 
@@ -149,17 +150,16 @@ private extension SidebarCell {
 		var updatedIconImage = iconImage
 
 		if let iconImage = iconImage, iconImage.isSymbol {
-			var tintColor: NSColor
-			if backgroundStyle != .normal {
-				tintColor = NSColor.white
+			let tintColor: NSColor
+			if let preferredColor = iconImage.preferredColor {
+				tintColor = preferredColor
 			} else {
-				if let preferredColor = iconImage.preferredColor {
-					tintColor = preferredColor
-				} else {
-					tintColor = NSColor.controlAccentColor
-				}
+				tintColor = DesignTokens.Colors.textSecondary
 			}
-			updatedIconImage = IconImage(iconImage.image, isSymbol: iconImage.isSymbol, isBackgroundSuppressed: iconImage.isBackgroundSuppressed, preferredColor: tintColor)
+			let configuredImage = iconImage.image.withSymbolConfiguration(
+				NSImage.SymbolConfiguration(pointSize: 14.5, weight: .regular)
+			) ?? iconImage.image
+			updatedIconImage = IconImage(configuredImage, isSymbol: iconImage.isSymbol, isBackgroundSuppressed: iconImage.isBackgroundSuppressed, preferredColor: tintColor)
 		}
 
 		if let image = updatedIconImage {
