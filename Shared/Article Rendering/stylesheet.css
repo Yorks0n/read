@@ -229,6 +229,13 @@ a:hover {
 	font-variant-numeric: oldstyle-nums proportional-nums;
 }
 
+@media (prefers-color-scheme: light) {
+	.articleBody {
+		--reader-text-color: #000000;
+		color: var(--reader-text-color);
+	}
+}
+
 .articleBody p {
 	margin-top: 0;
 	margin-bottom: 1.05em;
