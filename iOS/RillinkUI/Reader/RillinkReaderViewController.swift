@@ -46,6 +46,10 @@ import Images
 		session.currentArticle
 	}
 
+	var activeExtractedHTML: String? {
+		isShowingExtractedArticle ? extractedArticle?.content : nil
+	}
+
 	init(session: ReadingSession) {
 		self.session = session
 		super.init(nibName: nil, bundle: nil)

@@ -7,8 +7,9 @@
 //
 
 import UIKit
+import LinkPresentation
 
-final class ArticleActivityItemSource: NSObject, UIActivityItemSource {
+final class ArticleActivityItemSource: NSObject, UIActivityItemSource, @unchecked Sendable {
 
 	private let url: URL
 	private let subject: String?
@@ -28,6 +29,19 @@ final class ArticleActivityItemSource: NSObject, UIActivityItemSource {
 
 	func activityViewController(_ activityViewController: UIActivityViewController, subjectForActivityType activityType: UIActivity.ActivityType?) -> String {
 		return subject ?? ""
+	}
+
+	func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+		guard url.scheme != nil else {
+			return nil
+		}
+		let metadata = LPLinkMetadata()
+		metadata.originalURL = url
+		metadata.url = url
+		if let subject = subject?.trimmingCharacters(in: .whitespacesAndNewlines), !subject.isEmpty {
+			metadata.title = subject
+		}
+		return metadata
 	}
 
 }

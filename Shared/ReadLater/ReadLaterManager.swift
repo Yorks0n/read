@@ -215,6 +215,86 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 		return feed
 	}
 
+	/// Quickly saves an existing RSS article's content directly into Inbox (Read Later)
+	/// without requiring a full re-fetch, falling back to web extraction only if the article has no body content.
+	@discardableResult
+	func saveArticleToInbox(
+		_ article: Article,
+		extractedHTML: String? = nil,
+		account: Account? = nil
+	) async throws -> Feed {
+		guard let targetAccount = account ?? defaultTargetAccount else {
+			throw AccountError.invalidParameter
+		}
+
+		let resolvedHTML: String? = {
+			if let extractedHTML, !extractedHTML.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+				return extractedHTML
+			}
+			if let html = article.contentHTML, !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+				return html
+			}
+			return nil
+		}()
+
+		let hasTextBody = !(article.contentText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+		let hasSummary = !(article.summary?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+
+		if resolvedHTML == nil && !hasTextBody && !hasSummary, let url = article.preferredURL {
+			return try await saveLink(url: url, customTitle: article.title, account: targetAccount)
+		}
+
+		let uniqueID: String
+		if let url = article.preferredURL {
+			uniqueID = URLNormalizer.canonicalKey(for: url)
+		} else {
+			uniqueID = "rss|\(article.feedID)|\(article.uniqueID)"
+		}
+
+		let parsedAuthors: Set<ParsedAuthor>?
+		if let authors = article.authors, !authors.isEmpty {
+			parsedAuthors = Set(authors.map {
+				ParsedAuthor(name: $0.name, url: $0.url, avatarURL: $0.avatarURL, emailAddress: $0.emailAddress)
+			})
+		} else if let feedName = article.feed?.nameForDisplay, !feedName.isEmpty {
+			parsedAuthors = Set([ParsedAuthor(name: feedName, url: article.feed?.homePageURL, avatarURL: nil, emailAddress: nil)])
+		} else {
+			parsedAuthors = nil
+		}
+
+		let parsedItem = ParsedItem(
+			syncServiceID: nil,
+			uniqueID: uniqueID,
+			feedURL: SyntheticFeedIdentifier.defaultReadLaterFeedURL,
+			url: article.rawLink,
+			externalURL: article.rawExternalLink,
+			title: article.title,
+			language: nil,
+			contentHTML: resolvedHTML,
+			contentText: article.contentText,
+			markdown: article.markdown,
+			summary: article.summary,
+			imageURL: article.rawImageLink,
+			thumbnailURL: article.rawThumbnailLink,
+			bannerImageURL: article.rawImageLink,
+			datePublished: article.datePublished ?? Date(),
+			dateModified: Date(),
+			authors: parsedAuthors,
+			tags: nil,
+			attachments: nil
+		)
+
+		let feed = try await targetAccount.ensureReadLaterFeed()
+		_ = try await targetAccount.saveSyntheticItems(
+			Set([parsedItem]),
+			toFeedURL: SyntheticFeedIdentifier.defaultReadLaterFeedURL,
+			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later feed name")
+		)
+
+		Self.logger.info("ReadLaterManager: saved RSS article '\(article.title ?? uniqueID, privacy: .public)' to Inbox in account \(targetAccount.nameForDisplay, privacy: .public)")
+		return feed
+	}
+
 	@discardableResult
 	func importEMLFile(at fileURL: URL, account: Account? = nil) async throws -> Feed {
 		guard let targetAccount = account ?? defaultTargetAccount else {

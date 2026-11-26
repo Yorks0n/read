@@ -96,6 +96,9 @@ import UIKit
 		overlay.onDismissRequested = { [weak self] in
 			self?.dismissOverlay(animated: true)
 		}
+		overlay.onDismissWithCompletion = { [weak self] completion in
+			self?.dismissOverlay(animated: true, completion: completion)
+		}
 		overlay.onDisplayTypographyDidChange = onDisplayChange
 		view.addSubview(overlay)
 

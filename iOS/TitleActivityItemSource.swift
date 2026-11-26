@@ -8,7 +8,7 @@
 
 import UIKit
 
-final class TitleActivityItemSource: NSObject, UIActivityItemSource {
+final class TitleActivityItemSource: NSObject, UIActivityItemSource, @unchecked Sendable {
 
 	private let title: String?
 
@@ -17,7 +17,7 @@ final class TitleActivityItemSource: NSObject, UIActivityItemSource {
 	}
 
 	func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
-		return title as Any
+		return title ?? ""
 	}
 
 	func activityViewController(_ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {

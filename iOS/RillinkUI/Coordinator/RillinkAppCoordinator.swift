@@ -494,7 +494,7 @@ import RSCore
 		if !isInTrash {
 			let isRead = article.status.read
 			let isArchived = article.status.starred
-			groups.append(ActionMenuGroup(items: [
+			var statusItems: [ActionMenuItem] = [
 				ActionMenuItem(
 					title: isRead
 						? NSLocalizedString("Mark Unread", comment: "Menu: Mark Unread")
@@ -503,17 +503,27 @@ import RSCore
 					iconTint: DesignTokens.Colors.semanticUnread
 				) {
 					markArticles(Set([article]), statusKey: .read, flag: !isRead)
-				},
-				ActionMenuItem(
-					title: isArchived
-						? NSLocalizedString("Remove from Archive", comment: "Menu: Remove from Archive")
-						: NSLocalizedString("Archive", comment: "Menu: Archive"),
-					systemImage: isArchived ? "archivebox.fill" : "archivebox",
-					iconTint: DesignTokens.Colors.semanticArchive
-				) {
-					markArticles(Set([article]), statusKey: .starred, flag: !isArchived)
 				}
-			]))
+			]
+			if !article.isSyntheticContent {
+				statusItems.append(ActionMenuItem(
+					title: NSLocalizedString("Add to Inbox", comment: "Menu: Add to Inbox"),
+					systemImage: "tray.and.arrow.down",
+					iconTint: DesignTokens.Colors.semanticInbox
+				) { [weak self] in
+					self?.addArticleToInbox(article)
+				})
+			}
+			statusItems.append(ActionMenuItem(
+				title: isArchived
+					? NSLocalizedString("Remove from Archive", comment: "Menu: Remove from Archive")
+					: NSLocalizedString("Archive", comment: "Menu: Archive"),
+				systemImage: isArchived ? "archivebox.fill" : "archivebox",
+				iconTint: DesignTokens.Colors.semanticArchive
+			) {
+				markArticles(Set([article]), statusKey: .starred, flag: !isArchived)
+			})
+			groups.append(ActionMenuGroup(items: statusItems))
 		}
 
 		// 2. Share & Visit
@@ -791,7 +801,7 @@ import RSCore
 		let isArchived = article.status.starred
 		let hasURL = article.preferredURL != nil
 
-		let primary = ActionMenuGroup(items: [
+		var primaryItems: [ActionMenuItem] = [
 			ActionMenuItem(
 				title: NSLocalizedString("Open Article", comment: "Context: Open Article"),
 				systemImage: "doc.plaintext"
@@ -807,17 +817,27 @@ import RSCore
 				iconTint: DesignTokens.Colors.semanticUnread
 			) {
 				markArticles(Set([article]), statusKey: .read, flag: !isRead)
-			},
-			ActionMenuItem(
-				title: isArchived
-					? NSLocalizedString("Remove from Archive", comment: "Context: Remove from Archive")
-					: NSLocalizedString("Archive", comment: "Context: Archive"),
-				systemImage: isArchived ? "archivebox.fill" : "archivebox",
-				iconTint: DesignTokens.Colors.semanticArchive
-			) {
-				markArticles(Set([article]), statusKey: .starred, flag: !isArchived)
 			}
-		])
+		]
+		if !article.isSyntheticContent {
+			primaryItems.append(ActionMenuItem(
+				title: NSLocalizedString("Add to Inbox", comment: "Context: Add to Inbox"),
+				systemImage: "tray.and.arrow.down",
+				iconTint: DesignTokens.Colors.semanticInbox
+			) { [weak self] in
+				self?.addArticleToInbox(article)
+			})
+		}
+		primaryItems.append(ActionMenuItem(
+			title: isArchived
+				? NSLocalizedString("Remove from Archive", comment: "Context: Remove from Archive")
+				: NSLocalizedString("Archive", comment: "Context: Archive"),
+			systemImage: isArchived ? "archivebox.fill" : "archivebox",
+			iconTint: DesignTokens.Colors.semanticArchive
+		) {
+			markArticles(Set([article]), statusKey: .starred, flag: !isArchived)
+		})
+		let primary = ActionMenuGroup(items: primaryItems)
 
 		let share = ActionMenuGroup(items: [
 			ActionMenuItem(
@@ -1181,16 +1201,113 @@ import RSCore
 		rootViewController.present(nav, animated: true)
 	}
 
-	func shareArticle(_ article: Article) {
-		guard let url = article.preferredURL else {
+	private var topPresenter: UIViewController {
+		var presenter: UIViewController = rootViewController
+		while let presented = presenter.presentedViewController, !presented.isBeingDismissed {
+			presenter = presented
+		}
+		return presenter
+	}
+
+	func addArticleToInbox(_ article: Article) {
+		let extractedHTML: String? = (activeReaderController?.currentArticle?.articleID == article.articleID)
+			? activeReaderController?.activeExtractedHTML
+			: nil
+		Task { @MainActor [weak self] in
+			do {
+				try await ReadLaterManager.shared.saveArticleToInbox(article, extractedHTML: extractedHTML)
+				Haptics.notify(.success)
+				self?.showToast(
+					message: NSLocalizedString("Added to Inbox", comment: "Toast: Added to Inbox"),
+					systemImage: "tray.and.arrow.down.fill",
+					tint: DesignTokens.Colors.semanticInbox
+				)
+			} catch {
+				Haptics.notify(.error)
+				self?.showToast(
+					message: NSLocalizedString("Couldn’t add to Inbox", comment: "Toast: Failed to add to Inbox"),
+					systemImage: "exclamationmark.triangle.fill",
+					tint: DesignTokens.Colors.destructive
+				)
+			}
+		}
+	}
+
+	private func showToast(message: String, systemImage: String, tint: UIColor) {
+		guard let containerView = rootViewController.view else {
 			return
 		}
-		let vc = UIActivityViewController(url: url, title: article.title, applicationActivities: [OpenInBrowserActivity()])
-		if let popover = vc.popoverPresentationController {
-			popover.sourceView = rootViewController.view
-			popover.sourceRect = CGRect(x: rootViewController.view.bounds.midX, y: rootViewController.view.bounds.midY, width: 1, height: 1)
+		let toastTag = 98421
+		containerView.viewWithTag(toastTag)?.removeFromSuperview()
+
+		let pill = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+		pill.tag = toastTag
+		pill.translatesAutoresizingMaskIntoConstraints = false
+		pill.layer.cornerRadius = 18
+		pill.clipsToBounds = true
+		pill.layer.borderWidth = 0.5
+		pill.layer.borderColor = DesignTokens.Colors.borderHairline.resolvedColor(with: containerView.traitCollection).cgColor
+		pill.isUserInteractionEnabled = false
+
+		let icon = UIImageView(image: UIImage(systemName: systemImage, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)))
+		icon.tintColor = tint
+		icon.contentMode = .scaleAspectFit
+
+		let label = UILabel()
+		label.text = message
+		label.font = UIFont.systemFont(ofSize: 14, weight: .medium)
+		label.textColor = DesignTokens.Colors.textPrimary
+
+		let stack = UIStackView(arrangedSubviews: [icon, label])
+		stack.axis = .horizontal
+		stack.alignment = .center
+		stack.spacing = 8
+		stack.translatesAutoresizingMaskIntoConstraints = false
+
+		pill.contentView.addSubview(stack)
+		containerView.addSubview(pill)
+
+		NSLayoutConstraint.activate([
+			stack.topAnchor.constraint(equalTo: pill.contentView.topAnchor, constant: 10),
+			stack.bottomAnchor.constraint(equalTo: pill.contentView.bottomAnchor, constant: -10),
+			stack.leadingAnchor.constraint(equalTo: pill.contentView.leadingAnchor, constant: 16),
+			stack.trailingAnchor.constraint(equalTo: pill.contentView.trailingAnchor, constant: -16),
+
+			pill.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
+			pill.bottomAnchor.constraint(equalTo: containerView.safeAreaLayoutGuide.bottomAnchor, constant: -24)
+		])
+
+		pill.alpha = 0
+		pill.transform = CGAffineTransform(translationX: 0, y: 12)
+		UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
+			pill.alpha = 1
+			pill.transform = .identity
+		} completion: { _ in
+			UIView.animate(withDuration: 0.25, delay: 1.5, options: [.curveEaseIn]) {
+				pill.alpha = 0
+				pill.transform = CGAffineTransform(translationX: 0, y: 8)
+			} completion: { _ in
+				pill.removeFromSuperview()
+			}
 		}
-		rootViewController.present(vc, animated: true)
+	}
+
+	func shareArticle(_ article: Article) {
+		guard let url = article.preferredURL, url.scheme != nil else {
+			return
+		}
+		let presenter = topPresenter
+		guard presenter.view.window != nil else {
+			return
+		}
+		let itemSource = ArticleActivityItemSource(url: url, subject: article.title)
+		let vc = UIActivityViewController(activityItems: [itemSource], applicationActivities: nil)
+		if let popover = vc.popoverPresentationController {
+			popover.sourceView = presenter.view
+			popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+			popover.permittedArrowDirections = []
+		}
+		presenter.present(vc, animated: true)
 	}
 
 	func openURLInBrowser(_ url: URL) {

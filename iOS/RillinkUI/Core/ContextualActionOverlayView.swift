@@ -11,6 +11,7 @@ import UIKit
 @MainActor final class ContextualActionOverlayView: UIView {
 
 	var onDismissRequested: (() -> Void)?
+	var onDismissWithCompletion: ((@escaping () -> Void) -> Void)?
 	var onDisplayTypographyDidChange: (() -> Void)?
 
 	private enum OverlayPage {
@@ -263,7 +264,7 @@ import UIKit
 		}
 
 		UIView.animate(
-			withDuration: 0.24,
+			withDuration: 0.18,
 			delay: 0,
 			options: [.curveEaseIn, .allowUserInteraction],
 			animations: {
@@ -470,10 +471,16 @@ import UIKit
 			}
 		} else {
 			let handler = item.handler
-			onDismissRequested?()
-			if let handler {
-				DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-					handler()
+			if let onDismissWithCompletion {
+				onDismissWithCompletion {
+					handler?()
+				}
+			} else {
+				onDismissRequested?()
+				if let handler {
+					DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+						handler()
+					}
 				}
 			}
 		}
