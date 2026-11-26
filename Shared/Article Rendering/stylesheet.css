@@ -224,6 +224,7 @@ a:hover {
 .articleBody {
 	margin-top: 8px;
 	font-size: var(--rillink-size);
+	font-weight: 500;
 	line-height: var(--rillink-lh);
 	font-variant-numeric: oldstyle-nums proportional-nums;
 }
