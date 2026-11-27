@@ -276,6 +276,7 @@ extension Notification.Name {
 	static let articleListStyleDidChange = Notification.Name("RillinkArticleListStyleDidChangeNotification")
 	static let timelineGroupingDidChange = Notification.Name("RillinkTimelineGroupingDidChangeNotification")
 	static let folderOrderDidChange = Notification.Name("RillinkFolderOrderDidChangeNotification")
+	static let hideReadItemsDidChange = Notification.Name("RillinkHideReadItemsDidChangeNotification")
 }
 
 @MainActor enum DesignTokens {
@@ -284,7 +285,7 @@ extension Notification.Name {
 
 	@MainActor enum Colors {
 
-		private static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
+		private nonisolated static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
 			UIColor { traits in
 				traits.userInterfaceStyle == .dark ? dark : light
 			}
@@ -414,7 +415,7 @@ extension Notification.Name {
 
 	@MainActor enum Colors {
 
-		private static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
+		private nonisolated static func dynamic(light: NSColor, dark: NSColor) -> NSColor {
 			NSColor(name: nil) { appearance in
 				let match = appearance.bestMatch(from: [.darkAqua, .aqua])
 				return match == .darkAqua ? dark : light

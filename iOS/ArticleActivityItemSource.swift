@@ -32,7 +32,9 @@ final class ArticleActivityItemSource: NSObject, UIActivityItemSource, @unchecke
 	}
 
 	func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
-		guard url.scheme != nil else {
+		guard let scheme = url.scheme?.lowercased(),
+			  (scheme == "http" || scheme == "https"),
+			  url.host != nil else {
 			return nil
 		}
 		let metadata = LPLinkMetadata()

@@ -27,11 +27,15 @@ import RSCore
 		}
 	}
 
-	var isHidingReadItems: Bool = false {
-		didSet {
-			if isHidingReadItems != oldValue {
-				rebuildVisibleSections(animated: true)
+	var isHidingReadItems: Bool {
+		get {
+			AppDefaults.hideReadFeeds
+		}
+		set {
+			guard AppDefaults.hideReadFeeds != newValue else {
+				return
 			}
+			AppDefaults.hideReadFeeds = newValue
 		}
 	}
 
@@ -353,6 +357,11 @@ import RSCore
 		}
 		center.addObserver(self, selector: #selector(handleStatusesDidChange(_:)), name: .StatusesDidChange, object: nil)
 		center.addObserver(self, selector: #selector(handleThumbnailDidDownload(_:)), name: .thumbnailDidBecomeAvailable, object: nil)
+		center.addObserver(self, selector: #selector(handleHideReadItemsDidChange), name: .hideReadItemsDidChange, object: nil)
+	}
+
+	@objc private func handleHideReadItemsDidChange() {
+		rebuildVisibleSections(animated: true)
 	}
 
 	@objc private func scheduleFullFetch() {

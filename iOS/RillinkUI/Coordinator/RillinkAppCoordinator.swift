@@ -216,9 +216,12 @@ import RSCore
 		let isHidingRead = AppDefaults.hideReadFeeds
 		let organizeGroup = ActionMenuGroup(items: [
 			ActionMenuItem(
-				title: NSLocalizedString("Hide Read Items", comment: "Menu: Hide Read Items"),
+				title: isHidingRead
+					? NSLocalizedString("Show Read Items", comment: "Menu: Show Read Items")
+					: NSLocalizedString("Hide Read Items", comment: "Menu: Hide Read Items"),
 				systemImage: isHidingRead ? "eye.slash" : "eye",
-				isSelected: isHidingRead
+				isSelected: isHidingRead,
+				showsCheckmarkWhenSelected: false
 			) { [weak self] in
 				AppDefaults.hideReadFeeds.toggle()
 				self?.homeViewController.reloadData(animated: true)
@@ -398,9 +401,12 @@ import RSCore
 			if !collection.isUnreadCollection, let timeline = activeTimelineController {
 				let hiding = timeline.isHidingReadItems
 				readItems.append(ActionMenuItem(
-					title: NSLocalizedString("Hide Read Items", comment: "Menu: Hide Read Items"),
+					title: hiding
+						? NSLocalizedString("Show Read Items", comment: "Menu: Show Read Items")
+						: NSLocalizedString("Hide Read Items", comment: "Menu: Hide Read Items"),
 					systemImage: hiding ? "eye.slash" : "eye",
-					isSelected: hiding
+					isSelected: hiding,
+					showsCheckmarkWhenSelected: false
 				) { [weak timeline] in
 					timeline?.isHidingReadItems.toggle()
 				})
@@ -412,9 +418,7 @@ import RSCore
 					systemImage: "checkmark.circle",
 					isEnabled: hasUnread
 				) { [weak self] in
-					self?.confirmMarkAllAsRead {
-						self?.activeTimelineController?.markAllDisplayedAsRead()
-					}
+					self?.activeTimelineController?.markAllDisplayedAsRead()
 				})
 			}
 			if !readItems.isEmpty {
@@ -505,7 +509,7 @@ import RSCore
 					markArticles(Set([article]), statusKey: .read, flag: !isRead)
 				}
 			]
-			if !article.isSyntheticContent {
+			if article.canAddToInbox {
 				statusItems.append(ActionMenuItem(
 					title: NSLocalizedString("Add to Inbox", comment: "Menu: Add to Inbox"),
 					systemImage: "tray.and.arrow.down",
@@ -819,7 +823,7 @@ import RSCore
 				markArticles(Set([article]), statusKey: .read, flag: !isRead)
 			}
 		]
-		if !article.isSyntheticContent {
+		if article.canAddToInbox {
 			primaryItems.append(ActionMenuItem(
 				title: NSLocalizedString("Add to Inbox", comment: "Context: Add to Inbox"),
 				systemImage: "tray.and.arrow.down",
@@ -1293,21 +1297,41 @@ import RSCore
 	}
 
 	func shareArticle(_ article: Article) {
-		guard let url = article.preferredURL, url.scheme != nil else {
+		guard let rawURL = article.preferredURL,
+			  let scheme = rawURL.scheme?.lowercased(),
+			  !scheme.isEmpty else {
 			return
 		}
-		let presenter = topPresenter
-		guard presenter.view.window != nil else {
-			return
+
+		let activityItem: Any
+		if (scheme == "http" || scheme == "https"),
+		   let components = URLComponents(url: rawURL, resolvingAgainstBaseURL: true),
+		   let normalizedURL = components.url,
+		   normalizedURL.host != nil {
+			activityItem = normalizedURL
+		} else if rawURL.host != nil {
+			activityItem = rawURL
+		} else {
+			activityItem = rawURL.absoluteString
 		}
-		let itemSource = ArticleActivityItemSource(url: url, subject: article.title)
-		let vc = UIActivityViewController(activityItems: [itemSource], applicationActivities: nil)
-		if let popover = vc.popoverPresentationController {
-			popover.sourceView = presenter.view
-			popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
-			popover.permittedArrowDirections = []
+
+		DispatchQueue.main.async { [weak self] in
+			guard let self else {
+				return
+			}
+			let presenter = self.topPresenter
+			guard presenter.view.window != nil,
+				  presenter.presentedViewController == nil else {
+				return
+			}
+			let vc = UIActivityViewController(activityItems: [activityItem], applicationActivities: nil)
+			if let popover = vc.popoverPresentationController {
+				popover.sourceView = presenter.view
+				popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+				popover.permittedArrowDirections = []
+			}
+			presenter.present(vc, animated: true)
 		}
-		presenter.present(vc, animated: true)
 	}
 
 	func openURLInBrowser(_ url: URL) {
@@ -1356,45 +1380,24 @@ import RSCore
 	}
 
 	private func markSystemCollectionAsRead(_ kind: SystemCollectionKind) {
-		confirmMarkAllAsRead {
-			Task { @MainActor in
-				let articles = await kind.smartFeed.fetchArticlesAsync()
-				let unread = articles.filter { !$0.status.read && !$0.isTrashedArticle }
-				if !unread.isEmpty {
-					markArticles(Set(unread), statusKey: .read, flag: true)
-					Haptics.notify(.success)
-				}
+		Task { @MainActor in
+			let articles = await kind.smartFeed.fetchArticlesAsync()
+			let unread = articles.filter { !$0.status.read && !$0.isTrashedArticle }
+			if !unread.isEmpty {
+				markArticles(Set(unread), statusKey: .read, flag: true)
+				Haptics.notify(.success)
 			}
 		}
 	}
 
 	private func markFolderAsRead(_ folder: Folder) {
-		confirmMarkAllAsRead {
-			Task { @MainActor in
-				let articles = await folder.fetchUnreadArticlesAsync()
-				if !articles.isEmpty {
-					markArticles(articles, statusKey: .read, flag: true)
-					Haptics.notify(.success)
-				}
+		Task { @MainActor in
+			let articles = await folder.fetchUnreadArticlesAsync()
+			if !articles.isEmpty {
+				markArticles(articles, statusKey: .read, flag: true)
+				Haptics.notify(.success)
 			}
 		}
-	}
-
-	private func confirmMarkAllAsRead(action: @escaping () -> Void) {
-		guard AppDefaults.confirmMarkAllAsRead else {
-			action()
-			return
-		}
-		let alert = UIAlertController(
-			title: NSLocalizedString("Mark All as Read", comment: "Confirm mark all as read"),
-			message: nil,
-			preferredStyle: .alert
-		)
-		alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Cancel"), style: .cancel))
-		alert.addAction(UIAlertAction(title: NSLocalizedString("Mark All as Read", comment: "Confirm"), style: .default) { _ in
-			action()
-		})
-		rootViewController.present(alert, animated: true)
 	}
 
 	private func restoreAllTrashedArticles() {

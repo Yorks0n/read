@@ -63,10 +63,45 @@ import UIKit
 		#expect(metadata?.title == "Test Story")
 	}
 
+	@Test func articleActivityItemSourceSkipsLinkMetadataForNonWebURLs() {
+		let url = URL(string: "tag:example.com,2026:post-1")!
+		let source = ArticleActivityItemSource(url: url, subject: "Tag Story")
+		#expect(source.activityViewControllerLinkMetadata(makeActivityViewController()) == nil)
+	}
+
+	@Test func dynamicDesignTokenColorsEncodeSafelyOffMainThread() async throws {
+		let colors: [UIColor] = [
+			DesignTokens.Colors.accentAction,
+			DesignTokens.Colors.accentActionSoft,
+			DesignTokens.Colors.surfaceCanvas,
+			DesignTokens.Colors.surfaceSecondary,
+			DesignTokens.Colors.textPrimary,
+			DesignTokens.Colors.destructive
+		]
+
+		let encodedCount = try await Task.detached(priority: .userInitiated) {
+			let darkTraits = UITraitCollection(userInterfaceStyle: .dark)
+			let lightTraits = UITraitCollection(userInterfaceStyle: .light)
+			var count = 0
+			for color in colors {
+				_ = color.resolvedColor(with: darkTraits)
+				_ = color.resolvedColor(with: lightTraits)
+				let data = try NSKeyedArchiver.archivedData(withRootObject: color, requiringSecureCoding: true)
+				#expect(!data.isEmpty)
+				count += 1
+			}
+			return count
+		}.value
+
+		#expect(encodedCount == colors.count)
+	}
+
 	@Test func shareSheetPresentationWithNilAndNonNilTitleDoesNotCrash() async throws {
 		let host = UIViewController()
 		let windowScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
 		let window = windowScene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+		window.tintColor = DesignTokens.Colors.accentAction
+		window.backgroundColor = DesignTokens.Colors.surfaceCanvas
 		window.rootViewController = host
 		window.makeKeyAndVisible()
 
@@ -79,7 +114,7 @@ import UIKit
 				popover.permittedArrowDirections = []
 			}
 			host.present(vc, animated: false)
-			try await Task.sleep(for: .milliseconds(400))
+			try await Task.sleep(for: .milliseconds(800))
 			vc.dismiss(animated: false)
 		}
 	}

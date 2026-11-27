@@ -199,6 +199,7 @@ extension AppDefaults {
 		}
 		set {
 			UserDefaults.standard.set(newValue, forKey: Key.hideReadFeeds)
+			NotificationCenter.default.post(name: .hideReadItemsDidChange, object: nil)
 		}
 	}
 
@@ -482,7 +483,7 @@ extension AppDefaults {
 			Key.timelineIconDimension: IconSize.medium.rawValue,
 			Key.articleFullscreenAvailable: false,
 			Key.articleFullscreenEnabled: false,
-			Key.confirmMarkAllAsRead: true,
+			Key.confirmMarkAllAsRead: false,
 			Key.showPreviewInTimelineContextMenu: false,
 			Key.articleSwipeNavigationEnabled: true,
 			Key.splitViewPreferredDisplayMode: UISplitViewController.DisplayMode.oneBesideSecondary.rawValue

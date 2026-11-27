@@ -220,7 +220,8 @@ import RSCore
 			.sidebarSmartFeedsVisibilityDidChange,
 			.unreadCountDisplaySettingDidChange,
 			.folderOrderDidChange,
-			.accentColorDidChange
+			.accentColorDidChange,
+			.hideReadItemsDidChange
 		]
 		for name in names {
 			center.addObserver(self, selector: #selector(scheduleReload), name: name, object: nil)
@@ -258,6 +259,7 @@ import RSCore
 		var allFolders: [Folder] = []
 		var allFeeds: [Feed] = []
 		var seenFeedKeys = Set<String>()
+		var hasSubscriptions = false
 		foldersByKey.removeAll()
 		feedsByKey.removeAll()
 
@@ -273,6 +275,7 @@ import RSCore
 
 			// Collect every non-synthetic RSS subscription across this account
 			for feed in account.flattenedFeeds() where !feed.isSynthetic {
+				hasSubscriptions = true
 				if hideRead && feed.unreadCount == 0 {
 					continue
 				}
@@ -331,8 +334,8 @@ import RSCore
 			snapshot.appendItems(feedItems, toSection: .subscriptions)
 		}
 
-		// 4. First-run subtle gesture hint
-		if !AppDefaults.hasShownGestureOnboarding {
+		// 4. First-run subtle gesture hint (hidden once the user has subscriptions)
+		if !AppDefaults.hasShownGestureOnboarding && !hasSubscriptions {
 			snapshot.appendSections([.onboarding])
 			snapshot.appendItems([.gestureHint], toSection: .onboarding)
 		}

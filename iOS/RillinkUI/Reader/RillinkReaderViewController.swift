@@ -234,7 +234,7 @@ import Images
 		// Inject live baked typography + accent color CSS so first paint has zero flicker
 		let bakedCSS = rendering.style + Self.bakedTypographyCSS(for: traitCollection)
 
-		// Append editorial "UP NEXT" preview card at end of article when a next article exists (Spec Section 6.3)
+		// Append editorial "NEXT" preview card at end of article when a next article exists (Spec Section 6.3)
 		var finalBodyHTML = rendering.html
 		if let next = session.nextArticle {
 			finalBodyHTML += Self.upNextHTML(for: next)
@@ -388,7 +388,7 @@ import Images
 	private static func upNextHTML(for nextArticle: Article) -> String {
 		let title = ArticleStringFormatter.shared.truncatedTitle(nextArticle).escapingHTML
 		let meta = RillinkArticleMetadataFormatter.metadataLine(for: nextArticle, includeSource: true).escapingHTML
-		let eyebrow = NSLocalizedString("UP NEXT", comment: "Up next article card eyebrow").escapingHTML
+		let eyebrow = NSLocalizedString("NEXT", comment: "Next article card eyebrow").escapingHTML
 		return """
 		<div id="rillinkUpNextCard" class="rillinkUpNext" role="button" tabindex="0">
 			<div class="rillinkUpNextEyebrow">\(eyebrow)</div>

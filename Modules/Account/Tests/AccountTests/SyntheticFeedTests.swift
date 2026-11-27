@@ -62,14 +62,28 @@ final class SyntheticFeedTests: XCTestCase {
 			datePublished: nil, dateModified: nil, authors: nil, attachments: nil, status: status
 		)
 
+		let newsletter = Article(
+			accountID: "acc", articleID: "t4", feedID: SyntheticFeedIdentifier.defaultNewsletterFeedURL,
+			uniqueID: "<msg-4@example.com>", title: "Newsletter", contentHTML: "<p>News</p>", contentText: nil, markdown: nil,
+			url: nil, externalURL: nil, summary: nil, imageURL: nil, thumbnailURL: nil,
+			datePublished: nil, dateModified: nil, authors: nil, attachments: nil, status: status
+		)
+
 		XCTAssertTrue(readLater.canMoveToTrash)
 		XCTAssertFalse(readLater.isTrashedArticle)
+		XCTAssertFalse(readLater.canAddToInbox)
+
+		XCTAssertTrue(newsletter.canMoveToTrash)
+		XCTAssertFalse(newsletter.isTrashedArticle)
+		XCTAssertTrue(newsletter.canAddToInbox)
 
 		XCTAssertFalse(trashed.canMoveToTrash)
 		XCTAssertTrue(trashed.isTrashedArticle)
+		XCTAssertFalse(trashed.canAddToInbox)
 
 		XCTAssertFalse(regularRSS.canMoveToTrash)
 		XCTAssertFalse(regularRSS.isTrashedArticle)
+		XCTAssertTrue(regularRSS.canAddToInbox)
 
 		// Trashed article still syncs full content across devices while in Trash,
 		// and deletes cleanly from CloudKit when explicitly purged/deleted.

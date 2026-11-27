@@ -215,7 +215,7 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 		return feed
 	}
 
-	/// Quickly saves an existing RSS article's content directly into Inbox (Read Later)
+	/// Quickly saves an existing RSS or Newsletter article's content directly into Inbox (Read Later)
 	/// without requiring a full re-fetch, falling back to web extraction only if the article has no body content.
 	@discardableResult
 	func saveArticleToInbox(
@@ -248,7 +248,8 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 		if let url = article.preferredURL {
 			uniqueID = URLNormalizer.canonicalKey(for: url)
 		} else {
-			uniqueID = "rss|\(article.feedID)|\(article.uniqueID)"
+			let sourcePrefix = article.isNewsletterArticle ? "newsletter" : "rss"
+			uniqueID = "\(sourcePrefix)|\(article.feedID)|\(article.uniqueID)"
 		}
 
 		let parsedAuthors: Set<ParsedAuthor>?
@@ -291,7 +292,8 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later feed name")
 		)
 
-		Self.logger.info("ReadLaterManager: saved RSS article '\(article.title ?? uniqueID, privacy: .public)' to Inbox in account \(targetAccount.nameForDisplay, privacy: .public)")
+		let sourceKind = article.isNewsletterArticle ? "newsletter" : "RSS"
+		Self.logger.info("ReadLaterManager: saved \(sourceKind, privacy: .public) article '\(article.title ?? uniqueID, privacy: .public)' to Inbox in account \(targetAccount.nameForDisplay, privacy: .public)")
 		return feed
 	}
 

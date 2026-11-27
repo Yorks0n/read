@@ -79,4 +79,9 @@ public extension Article {
 	var canMoveToTrash: Bool {
 		isReadLaterArticle || isNewsletterArticle
 	}
+
+	/// Whether this article (RSS or Newsletter) can be added directly into Inbox (Read Later).
+	var canAddToInbox: Bool {
+		!isSyntheticContent || isNewsletterArticle
+	}
 }

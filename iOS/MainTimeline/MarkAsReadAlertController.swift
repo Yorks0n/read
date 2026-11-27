@@ -21,20 +21,7 @@ extension UIBarButtonItem: MarkAsReadAlertControllerSourceType {}
 	                       sourceType: T,
 	                       cancelCompletion: (() -> Void)? = nil,
 	                       completion: @escaping () -> Void) where T: MarkAsReadAlertControllerSourceType {
-
-		guard let controller else {
-			completion()
-			return
-		}
-
-		if AppDefaults.confirmMarkAllAsRead {
-			let alertController = MarkAsReadAlertController.alert(confirmTitle: confirmTitle, cancelCompletion: cancelCompletion, sourceType: sourceType) { _ in
-				completion()
-			}
-			controller.present(alertController, animated: true)
-		} else {
-			completion()
-		}
+		completion()
 	}
 
 	private static func alert<T>(confirmTitle: String,

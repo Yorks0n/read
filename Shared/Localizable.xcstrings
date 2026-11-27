@@ -1732,6 +1732,9 @@
     "Newsletters" : {
       "comment" : "Newsletters feed name"
     },
+    "NEXT" : {
+      "comment" : "Next article card eyebrow"
+    },
     "Next Article" : {
       "comment" : "Menu: Next Article\nNext Article"
     },
@@ -2336,6 +2339,9 @@
     "Show Read Feeds" : {
       "comment" : "Command"
     },
+    "Show Read Items" : {
+      "comment" : "Menu: Show Read Items"
+    },
     "Show Reader View" : {
       "comment" : "Show Reader View"
     },
@@ -2850,9 +2856,6 @@
     },
     "Untitled" : {
       "comment" : "Feed name"
-    },
-    "UP NEXT" : {
-      "comment" : "Up next article card eyebrow"
     },
     "Update" : {
       "comment" : "Update"

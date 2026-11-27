@@ -206,6 +206,7 @@ struct ActionMenuHeader {
 	let iconTint: UIColor?
 	let isDestructive: Bool
 	let isSelected: Bool
+	let showsCheckmarkWhenSelected: Bool
 	let isEnabled: Bool
 	let keepsOverlayOpen: Bool
 	let submenu: ActionMenuSubmenu?
@@ -218,6 +219,7 @@ struct ActionMenuHeader {
 		iconTint: UIColor? = nil,
 		isDestructive: Bool = false,
 		isSelected: Bool = false,
+		showsCheckmarkWhenSelected: Bool = true,
 		isEnabled: Bool = true,
 		keepsOverlayOpen: Bool = false,
 		submenu: ActionMenuSubmenu? = nil,
@@ -229,6 +231,7 @@ struct ActionMenuHeader {
 		self.iconTint = iconTint
 		self.isDestructive = isDestructive
 		self.isSelected = isSelected
+		self.showsCheckmarkWhenSelected = showsCheckmarkWhenSelected
 		self.isEnabled = isEnabled
 		self.keepsOverlayOpen = keepsOverlayOpen
 		self.submenu = submenu

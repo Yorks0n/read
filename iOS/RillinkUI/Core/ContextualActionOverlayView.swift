@@ -669,7 +669,7 @@ extension ContextualActionOverlayView: UIGestureRecognizerDelegate {
 		let checkConfig = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
 		checkImageView.image = UIImage(systemName: "checkmark", withConfiguration: checkConfig)
 		checkImageView.tintColor = DesignTokens.Colors.accentAction
-		checkImageView.isHidden = !item.isSelected
+		checkImageView.isHidden = !(item.isSelected && item.showsCheckmarkWhenSelected)
 
 		addSubview(checkImageView)
 		addSubview(titleLabel)
