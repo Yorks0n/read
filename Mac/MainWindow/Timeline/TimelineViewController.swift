@@ -54,19 +54,15 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	var sharingServicePickerDelegate: NSSharingServicePickerDelegate?
 
-	private var readFilterEnabledTable = [SidebarItemIdentifier: Bool]()
-
 	var isReadFiltered: Bool? {
-		guard representedObjects?.count == 1, let timelineFeed = representedObjects?.first as? SidebarItem else {
+		guard !showsSearchResults, let representedObjects, !representedObjects.isEmpty else {
 			return nil
 		}
-		guard timelineFeed.defaultReadFilterType != .alwaysRead else {
+		let sidebarItems = representedObjects.compactMap { $0 as? SidebarItem }
+		guard sidebarItems.contains(where: { isReadFilterToggleable(for: $0) }) else {
 			return nil
 		}
-		if let sidebarItemID = timelineFeed.sidebarItemID, let readFiltered = readFilterEnabledTable[sidebarItemID] {
-			return readFiltered
-		}
-		return timelineFeed.defaultReadFilterType == .read
+		return AppDefaults.timelineReadFilterEnabled
 	}
 
 	var isCleanUpAvailable: Bool {
@@ -90,7 +86,6 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	var representedObjects: [AnyObject]? {
 		didSet {
 			if !representedObjectArraysAreEqual(oldValue, representedObjects) {
-				seedReadFilterForFolders()
 				unreadCount = 0
 
 				selectionDidChange(nil)
@@ -109,19 +104,16 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	var windowState: TimelineWindowState {
-		let readArticlesFilterStateKeys = readFilterEnabledTable.keys.compactMap { $0.userInfo }
-		let readArticlesFilterStateValues = readFilterEnabledTable.values.compactMap( { $0 })
-
 		if selectedArticles.count == 1 {
 			let path = selectedArticles.first!.pathUserInfo
-			return TimelineWindowState(readArticlesFilterStateKeys: readArticlesFilterStateKeys,
-									   readArticlesFilterStateValues: readArticlesFilterStateValues,
+			return TimelineWindowState(readArticlesFilterStateKeys: [],
+									   readArticlesFilterStateValues: [],
 									   selectedAccountID: path[ArticlePathKey.accountID] as? String,
 									   selectedArticleID: path[ArticlePathKey.articleID] as? String,
 									   sortParameters: sortParameters)
 		} else {
-			return TimelineWindowState(readArticlesFilterStateKeys: readArticlesFilterStateKeys,
-									   readArticlesFilterStateValues: readArticlesFilterStateValues,
+			return TimelineWindowState(readArticlesFilterStateKeys: [],
+									   readArticlesFilterStateValues: [],
 									   selectedAccountID: nil,
 									   selectedArticleID: nil,
 									   sortParameters: sortParameters)
@@ -463,6 +455,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFadeReadArticlesDidChange(_:)), name: .timelineFadeReadArticlesDidChange, object: nil)
+			NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineReadFilterDidChange(_:)), name: .timelineReadFilterDidChange, object: nil)
 			if let clipView = tableView.enclosingScrollView?.contentView {
 				NotificationCenter.default.addObserver(self, selector: #selector(handleClipViewFrameDidChange(_:)), name: NSView.frameDidChangeNotification, object: clipView)
 			}
@@ -518,17 +511,19 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	func toggleReadFilter() {
-		guard let filter = isReadFiltered,
-			  let sidebarItemID = (representedObjects?.first as? SidebarItem)?.sidebarItemID else {
+		guard let filter = isReadFiltered else {
 			return
 		}
-		if filter {
-			noteSidebarItemShowsReadArticles(sidebarItemID)
-		} else {
-			noteSidebarItemHidesReadArticles(sidebarItemID)
+		AppDefaults.timelineReadFilterEnabled = !filter
+	}
+
+	@objc private func handleTimelineReadFilterDidChange(_ note: Notification) {
+		guard !showsSearchResults, let isFiltered = isReadFiltered else {
+			return
 		}
+		pendingDeferredReadRemovalIDs.removeAll()
 		delegate?.timelineInvalidatedRestorationState(self)
-		if filter && layout == .standard {
+		if !isFiltered && layout == .standard {
 			revealReadArticles()
 		} else {
 			fetchAndReplacePreservingSelection()
@@ -537,26 +532,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	// MARK: State Restoration
 
-	private func noteSidebarItemHidesReadArticles(_ sidebarItemID: SidebarItemIdentifier) {
-		readFilterEnabledTable[sidebarItemID] = true
-	}
-
-	private func noteSidebarItemShowsReadArticles(_ sidebarItemID: SidebarItemIdentifier) {
-		readFilterEnabledTable[sidebarItemID] = false
-	}
-
 	func restoreState(from state: TimelineWindowState) {
-		for i in 0..<state.readArticlesFilterStateKeys.count {
-			if let sidebarItemID = SidebarItemIdentifier(userInfo: state.readArticlesFilterStateKeys[i]) {
-				let hidesReadArticles = state.readArticlesFilterStateValues[i]
-				if hidesReadArticles {
-					noteSidebarItemHidesReadArticles(sidebarItemID)
-				} else {
-					noteSidebarItemShowsReadArticles(sidebarItemID)
-				}
-			}
-		}
-
 		if let selectedAccountID = state.selectedAccountID,
 		   let account = AccountManager.shared.existingAccount(accountID: selectedAccountID),
 		   let selectedArticleID = state.selectedArticleID {
@@ -582,22 +558,6 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	///
 	/// TODO: Delete for NetNewsWire 7.
 	func restoreLegacyState(from state: [AnyHashable: Any]) {
-		guard let readArticlesFilterStateKeys = state[UserInfoKey.readArticlesFilterStateKeys] as? [[String: String]],
-			let readArticlesFilterStateValues = state[UserInfoKey.readArticlesFilterStateValues] as? [Bool] else {
-			return
-		}
-
-		for i in 0..<readArticlesFilterStateKeys.count {
-			if let sidebarItemID = SidebarItemIdentifier(userInfo: readArticlesFilterStateKeys[i]) {
-				let hidesReadArticles = readArticlesFilterStateValues[i]
-				if hidesReadArticles {
-					noteSidebarItemHidesReadArticles(sidebarItemID)
-				} else {
-					noteSidebarItemShowsReadArticles(sidebarItemID)
-				}
-			}
-		}
-
 		if let articlePathUserInfo = state[UserInfoKey.articlePath] as? [AnyHashable: Any],
 			let accountID = articlePathUserInfo[ArticlePathKey.accountID] as? String,
 			let account = AccountManager.shared.existingAccount(accountID: accountID),
@@ -2474,12 +2434,12 @@ private extension TimelineViewController {
 		}
 
 		var fetchedArticles = Set<Article>()
-		for fetchers in fetchers {
-			if (fetchers as? SidebarItem)?.readFiltered(readFilterEnabledTable: readFilterEnabledTable) ?? true {
-				let articles = fetchers.fetchUnreadArticles()
+		for fetcher in fetchers {
+			if shouldFetchUnreadOnly(for: fetcher) {
+				let articles = fetcher.fetchUnreadArticles()
 				fetchedArticles.formUnion(articles)
 			} else {
-				let articles = fetchers.fetchArticles()
+				let articles = fetcher.fetchArticles()
 				fetchedArticles.formUnion(articles)
 			}
 		}
@@ -2492,7 +2452,8 @@ private extension TimelineViewController {
 		precondition(Thread.isMainThread)
 		cancelPendingAsyncFetches()
 		let fetchers = representedObjects.compactMap { $0 as? ArticleFetcher }
-		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, readFilterEnabledTable: readFilterEnabledTable, fetchers: fetchers, findsThumbnailURLs: thumbnailMode != nil) { [weak self] (articles, operation) in
+		let hidesReadArticles = !showsSearchResults && AppDefaults.timelineReadFilterEnabled
+		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, isReadFiltered: hidesReadArticles, fetchers: fetchers, findsThumbnailURLs: thumbnailMode != nil) { [weak self] (articles, operation) in
 			precondition(Thread.isMainThread)
 			guard !operation.isCanceled, let strongSelf = self, operation.id == strongSelf.fetchSerialNumber else {
 				return
@@ -2500,6 +2461,29 @@ private extension TimelineViewController {
 			completion(articles)
 		}
 		fetchRequestQueue.add(fetchOperation)
+	}
+
+	func isReadFilterToggleable(for sidebarItem: SidebarItem) -> Bool {
+		if sidebarItem.defaultReadFilterType == .alwaysRead {
+			return false
+		}
+		if (sidebarItem as AnyObject) === SmartFeedsController.shared.trashFeed {
+			return false
+		}
+		return true
+	}
+
+	func shouldFetchUnreadOnly(for fetcher: ArticleFetcher) -> Bool {
+		guard !showsSearchResults, let sidebarItem = fetcher as? SidebarItem else {
+			return false
+		}
+		if sidebarItem.defaultReadFilterType == .alwaysRead {
+			return true
+		}
+		if (sidebarItem as AnyObject) === SmartFeedsController.shared.trashFeed {
+			return false
+		}
+		return AppDefaults.timelineReadFilterEnabled
 	}
 
 	func selectArticles(_ articleIDs: [String]) {
@@ -2548,20 +2532,6 @@ private extension TimelineViewController {
 
 	func representedObjectsContainAnyFolder() -> Bool {
 		return representedObjects?.contains(where: { $0 is Folder }) ?? false
-	}
-
-	func seedReadFilterForFolders() {
-		guard let representedObjects else {
-			return
-		}
-		for object in representedObjects {
-			guard let folder = object as? Folder, let sidebarItemID = folder.sidebarItemID else {
-				continue
-			}
-			if readFilterEnabledTable[sidebarItemID] == nil {
-				readFilterEnabledTable[sidebarItemID] = true
-			}
-		}
 	}
 
 	func representedObjectsContainsAnyFeed(_ feeds: Set<Feed>) -> Bool {

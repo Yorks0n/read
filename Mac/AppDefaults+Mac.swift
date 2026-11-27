@@ -11,6 +11,7 @@ import Images
 
 extension Notification.Name {
 	static let timelineShowSeparatorsDidChange = Notification.Name("TimelineShowSeparatorsDidChangeNotification")
+	static let timelineReadFilterDidChange = Notification.Name("TimelineReadFilterDidChangeNotification")
 }
 
 /// What the status bar’s count text shows. Clicking the text cycles through them.
@@ -37,6 +38,7 @@ extension AppDefaults.Key {
 	static let secureWindowState = "secureWindowState"
 	static let useColumnLayout = "useColumnLayout"
 	static let timelineShowSeparators = "timelineShowSeparators"
+	static let timelineReadFilterEnabled = "timelineReadFilterEnabled"
 	static let legacyTimelineShowSeparators = "CorreiaSeparators" // Formerly a hidden pref
 	static let showStatusBar = "showStatusBar"
 	static let showStatusBarThemeMenu = "showStatusBarThemeMenu"
@@ -253,6 +255,20 @@ extension AppDefaults {
 		}
 	}
 
+	/// Whether the timeline hides read articles globally across folders and sources.
+	static var timelineReadFilterEnabled: Bool {
+		get {
+			UserDefaults.standard.bool(forKey: Key.timelineReadFilterEnabled)
+		}
+		set {
+			let oldValue = UserDefaults.standard.bool(forKey: Key.timelineReadFilterEnabled)
+			UserDefaults.standard.set(newValue, forKey: Key.timelineReadFilterEnabled)
+			if oldValue != newValue {
+				NotificationCenter.default.post(name: .timelineReadFilterDidChange, object: nil)
+			}
+		}
+	}
+
 	static var articleTextSize: ArticleTextSize {
 		get {
 			let rawValue = UserDefaults.standard.integer(forKey: Key.articleTextSize)
@@ -293,6 +309,7 @@ extension AppDefaults {
 			Key.refreshInterval: RefreshInterval.every15Minutes.rawValue,
 			Key.showDebugMenu: showDebugMenu,
 			Key.timelineShowSeparators: false,
+			Key.timelineReadFilterEnabled: false,
 			Key.timelineIconDimension: IconSize.large.rawValue,
 			Key.timelineNumberOfLines: 3
 		]

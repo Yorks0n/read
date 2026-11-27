@@ -922,6 +922,7 @@ extension MainWindowController: TimelineContainerViewControllerDelegate {
 
 	func timelineReadFilterDidChange(_: TimelineContainerViewController, isFiltered: Bool) {
 		sidebarViewController?.setReadFilterLinked(isFiltered)
+		makeToolbarValidate()
 	}
 
 	func timelineRequestedQuickFind(_: TimelineContainerViewController) {

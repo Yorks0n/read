@@ -134,6 +134,7 @@ final class TimelineContainerViewController: NSViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleArchiveStorageDidChange(_:)), name: .archiveStorageDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineDensityDidChange(_:)), name: .timelineDensityDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleDisplayNameDidChange(_:)), name: .DisplayNameDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineReadFilterDidChange(_:)), name: .timelineReadFilterDidChange, object: nil)
 	}
 
 	override func viewDidLayout() {
@@ -163,6 +164,11 @@ final class TimelineContainerViewController: NSViewController {
 
 	@objc private func handleDisplayNameDidChange(_ note: Notification) {
 		refreshHeader()
+	}
+
+	@objc private func handleTimelineReadFilterDidChange(_ note: Notification) {
+		refreshHeader()
+		delegate?.timelineReadFilterDidChange(self, isFiltered: AppDefaults.timelineReadFilterEnabled)
 	}
 
 	// MARK: - API
@@ -214,9 +220,6 @@ final class TimelineContainerViewController: NSViewController {
 
 	func toggleReadFilter() {
 		regularTimelineViewController.toggleReadFilter()
-		let active = regularTimelineViewController.isReadFiltered ?? false
-		refreshHeader()
-		delegate?.timelineReadFilterDidChange(self, isFiltered: active)
 	}
 
 	func flushDeferredReadRemovalsIfNeeded() {

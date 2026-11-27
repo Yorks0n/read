@@ -29,17 +29,17 @@ typealias FetchRequestOperationResultBlock = (Set<Article>, FetchRequestOperatio
 @MainActor final class FetchRequestOperation {
 
 	let id: Int
-	let readFilterEnabledTable: [SidebarItemIdentifier: Bool]
+	let isReadFiltered: Bool
 	let resultBlock: FetchRequestOperationResultBlock
 	var isCanceled = false
 	var isFinished = false
 	private let fetchers: [ArticleFetcher]
 	private let findsThumbnailURLs: Bool
 
-	init(id: Int, readFilterEnabledTable: [SidebarItemIdentifier: Bool], fetchers: [ArticleFetcher], findsThumbnailURLs: Bool, resultBlock: @escaping FetchRequestOperationResultBlock) {
+	init(id: Int, isReadFiltered: Bool, fetchers: [ArticleFetcher], findsThumbnailURLs: Bool, resultBlock: @escaping FetchRequestOperationResultBlock) {
 		precondition(Thread.isMainThread)
 		self.id = id
-		self.readFilterEnabledTable = readFilterEnabledTable
+		self.isReadFiltered = isReadFiltered
 		self.fetchers = fetchers
 		self.findsThumbnailURLs = findsThumbnailURLs
 		self.resultBlock = resultBlock
@@ -102,10 +102,23 @@ typealias FetchRequestOperationResultBlock = (Set<Article>, FetchRequestOperatio
 				}
 			}
 
+			@MainActor func fetcherHidesReadArticles(_ fetcher: ArticleFetcher) -> Bool {
+				guard let sidebarItem = fetcher as? SidebarItem else {
+					return false
+				}
+				if sidebarItem.defaultReadFilterType == .alwaysRead {
+					return true
+				}
+				if (sidebarItem as AnyObject) === SmartFeedsController.shared.trashFeed {
+					return false
+				}
+				return isReadFiltered
+			}
+
 			for fetcher in fetchers {
 				let articles: Set<Article>
 
-				if (fetcher as? SidebarItem)?.readFiltered(readFilterEnabledTable: readFilterEnabledTable) ?? true {
+				if fetcherHidesReadArticles(fetcher) {
 					articles = await fetcher.fetchUnreadArticlesAsync()
 				} else {
 					articles = await fetcher.fetchArticlesAsync()
