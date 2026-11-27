@@ -16,6 +16,9 @@
     "[github.com/Yorks0n/read](https://github.com/Yorks0n/read)" : {
 
     },
+    "%@ · Click for Original · Hold or Right-Click for Modes" : {
+      "comment" : "Translate button tooltip active"
+    },
     "%@ of %@" : {
       "comment" : "Status bar progress",
       "localizations" : {
@@ -32,6 +35,17 @@
     },
     "%d articles" : {
       "comment" : "Multiple article count"
+    },
+    "%d articles · %@" : {
+      "comment" : "Cache stats format",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$d articles · %2$@"
+          }
+        }
+      }
     },
     "%d articles · %d unread" : {
       "comment" : "Article and unread count",
@@ -113,7 +127,7 @@
       "comment" : "Multiple subscriptions count"
     },
     "%d unread" : {
-      "comment" : "Unread count"
+      "comment" : "Unread"
     },
     "%d unread article" : {
       "comment" : "Single unread count"
@@ -201,6 +215,9 @@
     "Accent Color" : {
       "comment" : "Accent Color setting"
     },
+    "Accent Line" : {
+      "comment" : "Bilingual style: Accent Line"
+    },
     "Account" : {
       "comment" : "Account"
     },
@@ -231,7 +248,7 @@
       "comment" : "Status bar gear menu accessibility label"
     },
     "Active" : {
-      "comment" : "Active",
+      "comment" : "Active\nActive badge",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -294,7 +311,7 @@
       "comment" : "Add Subscription subtitle"
     },
     "Add Subscription" : {
-      "comment" : "Menu: Add Subscription"
+      "comment" : "Add RSS subscription sheet title\nMagic Plus Add Subscription"
     },
     "Adding %@ to Read." : {
       "comment" : "A description of an action that adds a feed to a folder.",
@@ -315,6 +332,9 @@
         }
       }
     },
+    "Advanced Options" : {
+      "comment" : "Advanced translation options"
+    },
     "All" : {
       "comment" : "All sources filter"
     },
@@ -322,7 +342,7 @@
       "comment" : "Scope"
     },
     "All Articles" : {
-      "comment" : "All Articles\nAll Articles system collection"
+      "comment" : "All Articles system collection\nDefault back label\nDefault timeline title"
     },
     "All articles in Trash will be permanently deleted from this device and iCloud. Emails on your mail server will not be affected." : {
       "comment" : "Empty Trash alert message"
@@ -348,6 +368,9 @@
     "Also Clean Up Old Read Status Records" : {
       "comment" : "Clean stale statuses toggle"
     },
+    "Also Sync Apple Translation Results" : {
+      "comment" : "Sync apple native toggle"
+    },
     "Always" : {
       "comment" : "Always"
     },
@@ -356,6 +379,15 @@
     },
     "Amber" : {
       "comment" : "Amber accent color"
+    },
+    "API Key" : {
+      "comment" : "API Key field"
+    },
+    "API key is not configured. Open Translation Settings to add your API key." : {
+      "comment" : "Translation error: missing API key"
+    },
+    "API keys are stored securely in iCloud Keychain and synced between your Mac and iOS devices. Preserves inline links, emphasis, and code snippets." : {
+      "comment" : "OpenAI footer"
     },
     "API URL: https://fresh.rss.net/api/greader.php" : {
       "comment" : "FreshRSS API Helper"
@@ -370,7 +402,30 @@
       "comment" : "IMAP password"
     },
     "Appearance" : {
-      "comment" : "Settings section: Appearance"
+      "comment" : "Aa appearance\nAppearance mode row\nPreferences"
+    },
+    "Apple" : {
+      "comment" : "Short provider name: Apple"
+    },
+    "Apple Translation" : {
+      "comment" : "Translation provider: Apple Native"
+    },
+    "Apple Translation (On-Device)" : {
+      "comment" : "Apple translation details section"
+    },
+    "Apple Translation does not support translating from %@ to %@." : {
+      "comment" : "Translation error: unsupported pair",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Apple Translation does not support translating from %1$@ to %2$@."
+          }
+        }
+      }
+    },
+    "Apple Translation is unavailable on iOS Simulator. Use a physical device or switch to an OpenAI-compatible API." : {
+      "comment" : "Translation error: simulator"
     },
     "Application Credentials" : {
       "comment" : "Inoreader OAuth credentials section"
@@ -379,7 +434,7 @@
       "comment" : "Apply retention button"
     },
     "Archive" : {
-      "comment" : "Archive system collection\nContext: Archive\nMenu: Archive"
+      "comment" : "Archive label\nArchive system collection\nSwipe archive"
     },
     "Archive (E)" : {
       "comment" : "Archive"
@@ -392,6 +447,9 @@
     },
     "Archived" : {
       "comment" : "Archived label"
+    },
+    "Archived articles automatically keep a permanent offline copy of their translations even if you clear the local cache. iCloud Sync shares OpenAI-compatible and Archived translations across devices to avoid duplicate API requests." : {
+      "comment" : "Cache and sync footer"
     },
     "Archived articles from this subscription will remain saved." : {
       "comment" : "Archive preserved note"
@@ -435,13 +493,16 @@
       "comment" : "Remove Account"
     },
     "Article" : {
-      "comment" : "Article"
+      "comment" : "Article\nQuick Find article badge"
     },
     "Article & Account Databases" : {
       "comment" : "Databases storage row"
     },
     "Article Content Records" : {
       "comment" : "Article content records header"
+    },
+    "Article is already in %@." : {
+      "comment" : "Translation skipped same language"
     },
     "Article List" : {
       "comment" : "Article List layout"
@@ -453,7 +514,7 @@
       "comment" : "Advanced section"
     },
     "Article Retention (RSS)" : {
-      "comment" : "RSS article retention section"
+      "comment" : "RSS article retention section\nRSS retention section"
     },
     "Article Search" : {
       "comment" : "Article Search"
@@ -473,6 +534,9 @@
     "Articles" : {
       "comment" : "Articles\nSearch section articles"
     },
+    "Articles always open in Original mode by default. On macOS, click the Translate button for your Default Mode or long-press / right-click to pick any mode." : {
+      "comment" : "Translation general footer"
+    },
     "Ascending" : {
       "comment" : "Sort direction",
       "localizations" : {
@@ -483,6 +547,9 @@
           }
         }
       }
+    },
+    "Authentication failed (401). Please verify your API key in Translation Settings." : {
+      "comment" : "Translation error: 401"
     },
     "Author‘s website:" : {
       "comment" : "Author's Website"
@@ -529,14 +596,29 @@
     "Automatically trims old article images and compacts local databases periodically to prevent unbounded growth. Feed icons are preserved when clearing article images." : {
       "comment" : "Local cache footer"
     },
+    "Available" : {
+      "comment" : "Language pack available"
+    },
+    "Available to Download" : {
+      "comment" : "Language pack downloadable"
+    },
     "Back" : {
-      "comment" : "Back to previous menu"
+      "comment" : "Back fallback"
     },
     "Back to List (Esc)" : {
       "comment" : "Back to Management"
     },
+    "Base URL" : {
+      "comment" : "API Base URL"
+    },
     "Behavior" : {
       "comment" : "Behavior"
+    },
+    "Bilingual" : {
+      "comment" : "Default translation mode: Bilingual\nTranslation mode: Bilingual"
+    },
+    "Bilingual Style" : {
+      "comment" : "Bilingual style picker"
     },
     "Blue" : {
       "comment" : "Blue accent color"
@@ -556,6 +638,12 @@
     "Cache pruned and databases compacted. No expired articles found." : {
       "comment" : "Compact finished none purged"
     },
+    "Cache Translations Locally" : {
+      "comment" : "Enable local cache toggle"
+    },
+    "Cache, Offline & Sync" : {
+      "comment" : "Cache and sync section"
+    },
     "Can’t add a feed because no feed was found." : {
       "comment" : "Feed finder"
     },
@@ -572,7 +660,7 @@
       "comment" : "Feed finder"
     },
     "Cancel" : {
-      "comment" : "Cancel\nCancel button\nCancel search",
+      "comment" : "Cancel\nCancel button",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -582,8 +670,14 @@
         }
       }
     },
+    "Cancel Translation" : {
+      "comment" : "Cancel translation menu item"
+    },
     "Canceled." : {
       "comment" : "Scan status text when canceled"
+    },
+    "Checking…" : {
+      "comment" : "Checking availability"
     },
     "Choose .eml newsletter files to import into Newsletters." : {
       "comment" : "Import EML message"
@@ -658,8 +752,14 @@
     "Clear Image & Web Cache Now" : {
       "comment" : "Clear cache button"
     },
+    "Clear Translation Cache" : {
+      "comment" : "Clear translation cache button"
+    },
     "Cleared %d cached article images and temporary web cache." : {
       "comment" : "Clear cache finished"
+    },
+    "Cleared %d cached article translations." : {
+      "comment" : "Cleared translation cache"
     },
     "Clearing…" : {
       "comment" : "Clearing"
@@ -697,6 +797,9 @@
     "Completed" : {
       "comment" : "Completed"
     },
+    "Concurrent Requests" : {
+      "comment" : "Max concurrent requests"
+    },
     "Configuration saved." : {
       "comment" : "IMAP saved"
     },
@@ -713,7 +816,18 @@
       "comment" : "Connect IMAP title"
     },
     "Connected" : {
-      "comment" : "IMAP connected"
+      "comment" : "Connected badge"
+    },
+    "Connected (%d ms) — “%@”" : {
+      "comment" : "Translation test success",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connected (%1$d ms) — “%2$@”"
+          }
+        }
+      }
     },
     "Connected Sync Accounts" : {
       "comment" : "Accounts section"
@@ -735,7 +849,7 @@
       "comment" : "Copied redirect URI"
     },
     "Copy" : {
-      "comment" : "Copy redirect URI"
+      "comment" : "Command\nCopy redirect URI"
     },
     "Copy Article URL" : {
       "comment" : "Command"
@@ -754,6 +868,9 @@
     },
     "Copy Link" : {
       "comment" : "Context: Copy Link\nMenu: Copy Link"
+    },
+    "Could not identify the article language for Apple Translation." : {
+      "comment" : "Apple translation unable to identify language"
     },
     "Couldn’t complete the iCloud scan because of an error:" : {
       "comment" : "Scan error alert title"
@@ -794,8 +911,14 @@
     "Current Activity Help" : {
       "comment" : "Help link"
     },
+    "Custom" : {
+      "comment" : "Custom API preset"
+    },
+    "Custom System Prompt" : {
+      "comment" : "Custom system prompt label"
+    },
     "Dark" : {
-      "comment" : "Dark\nDark theme"
+      "comment" : "Appearance dark\nDark"
     },
     "Databases" : {
       "comment" : "Database size row label"
@@ -835,11 +958,14 @@
     "Default target account" : {
       "comment" : "Default target account row"
     },
+    "Default Translation Mode" : {
+      "comment" : "Default translation mode picker"
+    },
     "Defaults keep unread articles forever and read articles for 30 days. Starred articles, Read Later, and Newsletters are never removed by RSS retention rules." : {
       "comment" : "Article retention footer"
     },
     "Delete" : {
-      "comment" : "Delete button\nDelete permanently",
+      "comment" : "Delete button\nSwipe delete permanently",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -850,7 +976,7 @@
       }
     },
     "Delete “%@”?" : {
-      "comment" : "Delete folder\nDelete folder confirmation",
+      "comment" : "Delete account alert title",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -873,7 +999,7 @@
       "comment" : "command"
     },
     "Delete Folder" : {
-      "comment" : "Command\nContext: Delete Folder"
+      "comment" : "Command"
     },
     "Delete Folder (Keep Feeds)" : {
       "comment" : "Delete folder keep feeds\nKeep feeds"
@@ -888,7 +1014,7 @@
       "comment" : "Delete Items"
     },
     "Delete Permanently" : {
-      "comment" : "Context: Delete Permanently\nDelete Permanently\nDelete Permanently button\nMenu: Delete Permanently"
+      "comment" : "Delete Permanently button"
     },
     "Delete Permanently?" : {
       "comment" : "Confirm permanent delete title"
@@ -1004,19 +1130,19 @@
       "comment" : "IMAP username"
     },
     "Email Newsletters (IMAP)" : {
-      "comment" : "IMAP account section"
+      "comment" : "Email newsletters section\nIMAP account section"
     },
     "Empty Trash" : {
-      "comment" : "Confirm empty trash\nContext: Empty Trash\nEmpty Trash button\nMenu: Empty Trash"
+      "comment" : "Empty Trash button"
     },
     "Empty Trash Now…" : {
       "comment" : "Empty trash now"
     },
     "Empty Trash?" : {
-      "comment" : "Empty Trash alert title\nEmpty trash title"
+      "comment" : "Empty Trash alert title\nEmpty Trash confirmation title"
     },
     "Empty Trash…" : {
-      "comment" : "Empty Trash"
+      "comment" : "Command"
     },
     "Enable Email Newsletters (IMAP)" : {
       "comment" : "Enable IMAP toggle"
@@ -1029,6 +1155,9 @@
     },
     "Enable Web Inspector" : {
       "comment" : "Web inspector row"
+    },
+    "Equal Contrast" : {
+      "comment" : "Bilingual style: Equal Contrast"
     },
     "Error" : {
       "comment" : "Error"
@@ -1152,6 +1281,9 @@
     "Feeds" : {
       "comment" : "Feeds\nUnfiled RSS feeds collection\nUnfiled RSS feeds row"
     },
+    "Fetch Models" : {
+      "comment" : "Fetch models button"
+    },
     "Fetching" : {
       "comment" : "Fetching"
     },
@@ -1198,7 +1330,7 @@
       "comment" : "Enter Focus Mode\nFocus Mode"
     },
     "Folder" : {
-      "comment" : "Label for choosing the folder a feed is added to"
+      "comment" : "Quick Find folder badge"
     },
     "Folder Inspector" : {
       "comment" : "Folder Inspector window title"
@@ -1228,7 +1360,7 @@
       "comment" : "WebView extraction"
     },
     "General" : {
-      "comment" : "Preferences\nSettings section: General",
+      "comment" : "Preferences\nTranslation general section",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1258,6 +1390,9 @@
     },
     "Go To Today" : {
       "comment" : "Go To Today"
+    },
+    "gpt-4o-mini" : {
+
     },
     "Graphite" : {
       "comment" : "Graphite accent color"
@@ -1319,6 +1454,9 @@
     "How to Optimize iCloud Syncing" : {
       "comment" : "Help link"
     },
+    "https://api.openai.com/v1" : {
+
+    },
     "https://fresh.rss.net/api/greader.php" : {
       "comment" : "FreshRSS API Helper"
     },
@@ -1355,7 +1493,7 @@
       "comment" : "iCloud cleanup none deleted"
     },
     "iCloud Storage Stats" : {
-      "comment" : "iCloud Stats\niCloud Storage Stats window title"
+      "comment" : "iCloud Storage Stats window title"
     },
     "Image & Thumbnail Cache" : {
       "comment" : "Image cache storage row"
@@ -1394,7 +1532,7 @@
       "comment" : "Indigo accent color"
     },
     "Inoreader OAuth 2.0" : {
-      "comment" : "Inoreader OAuth title"
+      "comment" : "Inoreader OAuth sheet title\nInoreader OAuth title"
     },
     "Inspector" : {
       "comment" : "Inspector window title"
@@ -1412,6 +1550,12 @@
           }
         }
       }
+    },
+    "Installed (Offline Ready)" : {
+      "comment" : "Language pack installed"
+    },
+    "Invalid API Base URL. Check your OpenAI-compatible endpoint in Translation Settings." : {
+      "comment" : "Translation error: invalid endpoint"
     },
     "Invalid API URL." : {
       "comment" : "Invalid API URL"
@@ -1476,11 +1620,14 @@
     "Layout" : {
       "comment" : "Layout"
     },
+    "Leave empty to use the built-in prompt. Use {{target_language}} as a placeholder." : {
+      "comment" : "Custom prompt hint"
+    },
     "Light" : {
-      "comment" : "Light\nLight theme"
+      "comment" : "Appearance light\nLight"
     },
     "Line Height" : {
-      "comment" : "Line Height"
+      "comment" : "Aa line height"
     },
     "Lines" : {
       "comment" : "Lines"
@@ -1488,8 +1635,11 @@
     "Link:" : {
       "comment" : "Link"
     },
+    "Loaded %d models. Choose one from the model dropdown." : {
+      "comment" : "Models fetched count"
+    },
     "Local" : {
-      "comment" : "Local Account",
+      "comment" : "Local Account\nLocal badge",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1518,6 +1668,9 @@
     },
     "Local Cache & Storage" : {
       "comment" : "Local cache section"
+    },
+    "Local Translation Cache" : {
+      "comment" : "Translation cache usage row"
     },
     "Mail Actions" : {
       "comment" : "IMAP actions section"
@@ -1553,7 +1706,7 @@
       "comment" : "Command"
     },
     "Mark All as Read" : {
-      "comment" : "Command\nConfirm\nConfirm mark all as read\nContext: Mark All as Read\nMenu: Mark All as Read"
+      "comment" : "Command"
     },
     "Mark All as Read in “%@”" : {
       "comment" : "Command"
@@ -1592,13 +1745,13 @@
       "comment" : "Menu: Mark Old Articles Read\nSubmenu title"
     },
     "Mark Read" : {
-      "comment" : "Context: Mark Read\nMenu: Mark Read\ncommand"
+      "comment" : "command"
     },
     "Mark Starred" : {
       "comment" : "command"
     },
     "Mark Unread" : {
-      "comment" : "Context: Mark Unread\nMenu: Mark Unread\ncommand"
+      "comment" : "command"
     },
     "Mark Unstarred" : {
       "comment" : "command"
@@ -1621,6 +1774,12 @@
     "Minimal" : {
       "comment" : "Minimal timeline density"
     },
+    "Model" : {
+      "comment" : "Model field"
+    },
+    "Model name is empty. Specify a model in Translation Settings." : {
+      "comment" : "Translation error: missing model"
+    },
     "Modified from [NetNewsWire](https://github.com/Ranchero-Software/NetNewsWire) (MIT License)" : {
 
     },
@@ -1637,7 +1796,7 @@
       "comment" : "Context: Move to Folder\nMove feed to folder"
     },
     "Move to Trash" : {
-      "comment" : "Context: Move to Trash\nMenu: Move to Trash\nMove to Trash"
+      "comment" : "Command"
     },
     "Move to Trash (⌫)" : {
       "comment" : "Move to Trash"
@@ -1692,13 +1851,13 @@
       "comment" : "Command"
     },
     "New Folder" : {
-      "comment" : "Command\nMenu: New Folder"
+      "comment" : "Magic Plus New Folder"
     },
     "New Folder…" : {
       "comment" : "Command"
     },
     "New York" : {
-      "comment" : "Serif reader font\nSerif typeface"
+      "comment" : "Serif reader font"
     },
     "Newest Article on Top" : {
       "comment" : "Sort direction",
@@ -1771,11 +1930,17 @@
     "No Grouping" : {
       "comment" : "No grouping"
     },
+    "No models returned by this endpoint." : {
+      "comment" : "Empty models list"
+    },
     "No Newsletter mailbox configured" : {
       "comment" : "Unconfigured mail title"
     },
     "No saved links yet.\nSwipe left and choose Save a Link, or share from Safari." : {
       "comment" : "Empty inbox"
+    },
+    "No translatable text was found in this article." : {
+      "comment" : "Translation error: no content"
     },
     "None" : {
       "comment" : "None"
@@ -1807,6 +1972,12 @@
     },
     "Offline Archive Storage" : {
       "comment" : "Archive offline storage row"
+    },
+    "Offline translation language pack is unavailable or download was cancelled." : {
+      "comment" : "Translation error: language pack"
+    },
+    "Offline: showing cached paragraphs only." : {
+      "comment" : "Offline partial cache notice"
     },
     "OK" : {
       "comment" : "OK button"
@@ -1843,6 +2014,9 @@
     "Oldest First" : {
       "comment" : "Sort oldest first"
     },
+    "On-Device Status" : {
+      "comment" : "Apple translation on-device status"
+    },
     "Only emails received within the selected sync period are imported. Deleting or trashing newsletter articles in Rillink never deletes or modifies emails on your mail server." : {
       "comment" : "Mail sync period & read-only deletion footer"
     },
@@ -1862,7 +2036,7 @@
       "comment" : "Command"
     },
     "Open in Browser" : {
-      "comment" : "Command\nContext: Open in Browser\nMenu: Open in Browser"
+      "comment" : "Command"
     },
     "Open In Browser" : {
       "comment" : "Open In Browser"
@@ -1909,17 +2083,29 @@
     "Open Themes Gallery" : {
       "comment" : "Open Themes Gallery"
     },
+    "OpenAI API" : {
+      "comment" : "Short provider name: OpenAI API"
+    },
+    "OpenAI-Compatible API" : {
+      "comment" : "OpenAI compatible section\nTranslation provider: OpenAI-Compatible API"
+    },
     "Opens Inoreader’s web authorization page in your browser." : {
       "comment" : "Inoreader OAuth subtitle"
     },
     "OPML Subscriptions" : {
       "comment" : "OPML subscriptions row"
     },
+    "Optional" : {
+      "comment" : "Optional API key placeholder"
+    },
     "Ordering" : {
       "comment" : "Ordering section"
     },
     "Ordering & Grouping" : {
       "comment" : "Menu: Ordering & Grouping\nSubmenu header"
+    },
+    "Original" : {
+      "comment" : "Translation mode: Original"
     },
     "Other" : {
       "comment" : "Other source group"
@@ -1975,6 +2161,9 @@
     "Processing - Reader View" : {
       "comment" : "Processing - Reader View"
     },
+    "Provider Preset" : {
+      "comment" : "OpenAI preset picker"
+    },
     "Pulls newsletters locally via IMAP into a unified Newsletters feed and syncs articles across your devices with iCloud. Configuration syncs via iCloud and your App Password syncs securely via iCloud Keychain when enabled. Spaces, tabs, and line breaks pasted into Email Address or App Password are automatically stripped." : {
       "comment" : "IMAP footer"
     },
@@ -2002,8 +2191,11 @@
     "Re-authorize…" : {
       "comment" : "Re-authorize OAuth account"
     },
+    "Re-translate" : {
+      "comment" : "Retranslate menu item"
+    },
     "Read" : {
-      "comment" : "Read row label"
+      "comment" : "Read row label\nSwipe read"
     },
     "Read (Default)" : {
       "comment" : "Read default theme"
@@ -2051,7 +2243,7 @@
       "comment" : "Reduce motion row"
     },
     "Refresh" : {
-      "comment" : "Context: Refresh\nMenu: Refresh\nRefresh"
+      "comment" : "Refresh"
     },
     "Refresh feeds" : {
       "comment" : "Refresh feeds row"
@@ -2078,7 +2270,7 @@
       "comment" : "Menu: Reload Article"
     },
     "Remove" : {
-      "comment" : "Remove"
+      "comment" : "Remove mailbox"
     },
     "Remove Account" : {
       "comment" : "Remove Account"
@@ -2087,7 +2279,7 @@
       "comment" : "Remove mailbox button"
     },
     "Remove from Archive" : {
-      "comment" : "Context: Remove from Archive\nMenu: Remove from Archive"
+      "comment" : "Command"
     },
     "Remove from Archive (E)" : {
       "comment" : "Unarchive"
@@ -2096,7 +2288,7 @@
       "comment" : "Compact finished with purged count"
     },
     "Rename" : {
-      "comment" : "Command\nRename"
+      "comment" : "Command"
     },
     "Rename “%@”" : {
       "comment" : "Rename feed"
@@ -2107,8 +2299,14 @@
     "Rename Folder" : {
       "comment" : "Context: Rename Folder\nMenu: Rename Folder\nRename folder"
     },
+    "Request Timeout" : {
+      "comment" : "API request timeout"
+    },
+    "Reset Default" : {
+      "comment" : "Reset prompt button"
+    },
     "Restore" : {
-      "comment" : "Context: Restore\nRestore from Trash"
+      "comment" : "Swipe restore"
     },
     "Restore All" : {
       "comment" : "Context: Restore All\nMenu: Restore All"
@@ -2120,7 +2318,7 @@
       "comment" : "Restore default display settings"
     },
     "Restore from Trash" : {
-      "comment" : "Restore from Trash"
+      "comment" : "Command"
     },
     "Return to Previous Scan Results" : {
       "comment" : "Return to previous scan results button"
@@ -2140,6 +2338,9 @@
     "Running" : {
       "comment" : "Running"
     },
+    "Runs completely on-device, works offline, and requires no API key. If a language pack is not yet downloaded, macOS / iOS will prompt to download it the first time you translate." : {
+      "comment" : "Apple translation details footer"
+    },
     "Safari" : {
       "comment" : "Default browser fallback"
     },
@@ -2147,13 +2348,13 @@
       "comment" : "Sage accent color"
     },
     "Save" : {
-      "comment" : "Save button"
+      "comment" : "Quick Save button\nSave button"
     },
     "Save ${url} to Read Later" : {
 
     },
     "Save a Link" : {
-      "comment" : "Context: Save a Link\nMenu: Save a Link"
+      "comment" : "Magic Plus Save a Link"
     },
     "Save a Link to Inbox" : {
       "comment" : "Quick Save title"
@@ -2168,7 +2369,7 @@
       "comment" : "Command\nMenu item"
     },
     "Save to Read Later" : {
-      "comment" : "Save to Read Later title"
+      "comment" : "Save to Read Later title\nSave to Read Later window title"
     },
     "Saved %@ to Read Later." : {
 
@@ -2207,7 +2408,7 @@
       "comment" : "Scroll Up"
     },
     "Search" : {
-      "comment" : "Context: Search\nMenu: Search\nSearch"
+      "comment" : "Search"
     },
     "Search Archive" : {
       "comment" : "Context: Search Archive"
@@ -2285,14 +2486,17 @@
     "Self-hosted accounts sync your feeds across all your devices." : {
       "comment" : "Self hosted Account"
     },
+    "Service" : {
+      "comment" : "Translation service section"
+    },
     "Settings" : {
-      "comment" : "Menu: Settings\nSettings"
+      "comment" : "Settings"
     },
     "Settings… (⌘,)" : {
       "comment" : "Settings tooltip"
     },
     "SF Pro" : {
-      "comment" : "Sans typeface\nSans-serif reader font"
+      "comment" : "Sans-serif reader font"
     },
     "Share" : {
       "comment" : "Share button"
@@ -2429,6 +2633,12 @@
     "Size" : {
       "comment" : "Aa font size"
     },
+    "sk-… (iCloud Keychain)" : {
+      "comment" : "API key placeholder"
+    },
+    "Skip Articles Already in Target Language" : {
+      "comment" : "Skip same language toggle"
+    },
     "Small" : {
       "comment" : "Small"
     },
@@ -2487,7 +2697,10 @@
       "comment" : "Quick Find feed badge"
     },
     "Subscriptions" : {
-      "comment" : "Search section subscriptions\nSettings section: Subscriptions"
+      "comment" : "Sidebar Subscriptions group title"
+    },
+    "Subtle Muted" : {
+      "comment" : "Bilingual style: Subtle Muted"
     },
     "Swipe a feed to show the action menu and delete button." : {
       "comment" : "Dinosaurs swipe hint."
@@ -2523,6 +2736,9 @@
     "Sync Period" : {
       "comment" : "IMAP sync period picker"
     },
+    "Sync Translations via iCloud" : {
+      "comment" : "Enable cloud sync toggle"
+    },
     "Synced %d new newsletter articles." : {
       "comment" : "Sync finished"
     },
@@ -2541,10 +2757,10 @@
       "comment" : "Syncing"
     },
     "System" : {
-      "comment" : "System\nSystem theme"
+      "comment" : "Appearance system\nSystem"
     },
     "System Default (%@)" : {
-      "comment" : "Default browser item title format\nSystem default browser format",
+      "comment" : "Default browser item title format\nSystem default browser format\nSystem default target language",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2554,11 +2770,23 @@
         }
       }
     },
+    "System translation session could not be attached to the active window." : {
+      "comment" : "Translation error: host unavailable"
+    },
     "Tap the article top bar to enter Full Screen. Tap the top or bottom to exit." : {
       "comment" : "Tap the article top bar to enter Full Screen. Tap the top or bottom to exit."
     },
+    "Target Language" : {
+      "comment" : "Target language picker"
+    },
+    "Temperature" : {
+      "comment" : "LLM temperature"
+    },
     "Test" : {
       "comment" : "Test"
+    },
+    "Test Connection" : {
+      "comment" : "Test translation API button"
     },
     "Test Connection & Load Labels" : {
       "comment" : "Test IMAP connection"
@@ -2587,6 +2815,9 @@
     },
     "The theme “%@” has been installed." : {
       "comment" : "Theme installed"
+    },
+    "The translation service returned an unexpected response format." : {
+      "comment" : "Translation error: invalid response"
     },
     "Theme" : {
       "comment" : "Theme\nTheme label\nTheme setting"
@@ -2644,7 +2875,7 @@
       "comment" : "Theme import error — value missing from Info.plist"
     },
     "This Week" : {
-      "comment" : "Timeline This Week group"
+      "comment" : "Time section This Week"
     },
     "This will delete any not-starred content records.\n\nThis may take several minutes." : {
       "comment" : "Clean up confirmation when plan is stale"
@@ -2702,7 +2933,7 @@
       }
     },
     "Title" : {
-      "comment" : "Optional title\nTimeline column header",
+      "comment" : "Timeline column header",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -2713,7 +2944,7 @@
       }
     },
     "Title (Optional)" : {
-      "comment" : "Feed title placeholder\nRead later title"
+      "comment" : "Read later title"
     },
     "Title and Preview" : {
       "comment" : "Title and Preview"
@@ -2737,7 +2968,7 @@
       "comment" : "To enable notifications, open Notifications in System Preferences, then find Read in the list."
     },
     "Today" : {
-      "comment" : "Timeline Today group\nToday pseudo-feed title"
+      "comment" : "Time section Today\nToday pseudo-feed title"
     },
     "Toggle Read (M)" : {
       "comment" : "Toggle Read"
@@ -2769,8 +3000,58 @@
     "Totals" : {
       "comment" : "Totals section"
     },
+    "Translate" : {
+      "comment" : "Translate button"
+    },
+    "Translate (%@) · Hold or Right-Click for Modes" : {
+      "comment" : "Translate button tooltip idle"
+    },
+    "Translate Only Visible Paragraphs (Save Tokens)" : {
+      "comment" : "Lazy viewport translation toggle"
+    },
+    "Translated" : {
+      "comment" : "Translation mode: Translated"
+    },
+    "Translated Only" : {
+      "comment" : "Default translation mode: Translated Only"
+    },
+    "Translation" : {
+      "comment" : "Preferences\nTranslation settings title"
+    },
+    "Translation API rate limit reached. Please try again shortly." : {
+      "comment" : "Translation error: rate limit"
+    },
+    "Translation API rate limit reached. Try again in %d seconds." : {
+      "comment" : "Translation error: rate limit with seconds"
+    },
+    "Translation Cache" : {
+      "comment" : "Translation cache storage row"
+    },
+    "Translation Service" : {
+      "comment" : "Translation service picker"
+    },
+    "Translation service error (HTTP %d): %@" : {
+      "comment" : "Translation error: HTTP status with message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Translation service error (HTTP %1$d): %2$@"
+          }
+        }
+      }
+    },
+    "Translation service returned HTTP %d." : {
+      "comment" : "Translation error: HTTP status"
+    },
+    "Translation Settings…" : {
+      "comment" : "Translation settings menu item"
+    },
+    "Translation was cancelled." : {
+      "comment" : "Translation error: cancelled"
+    },
     "Trash" : {
-      "comment" : "Move to Trash\nTrash system collection"
+      "comment" : "Swipe move to trash\nTrash system collection"
     },
     "Trash & Expiration" : {
       "comment" : "Trash settings section"
@@ -2795,7 +3076,7 @@
       }
     },
     "Typeface" : {
-      "comment" : "Typeface label\nTypeface setting"
+      "comment" : "Aa typeface"
     },
     "Typography & Appearance" : {
       "comment" : "Aa button tooltip"
@@ -2816,7 +3097,7 @@
       "comment" : "Unread label for accessibility"
     },
     "Unread" : {
-      "comment" : "Start page: Unread\nUnread\nUnread system collection"
+      "comment" : "Start page: Unread\nSwipe unread\nUnread\nUnread system collection"
     },
     "Unread article retention updated." : {
       "comment" : "Unread retention updated"
@@ -2853,6 +3134,9 @@
     },
     "Unsubscribe from “%@”?" : {
       "comment" : "Unsubscribe confirmation"
+    },
+    "Unsupported" : {
+      "comment" : "Language pack unsupported"
     },
     "Untitled" : {
       "comment" : "Feed name"
@@ -2958,7 +3242,13 @@
       "comment" : "Aa reading width"
     },
     "Yesterday" : {
-      "comment" : "Timeline Yesterday group"
+      "comment" : "Time section Yesterday"
+    },
+    "You are offline and this article has no cached translation." : {
+      "comment" : "Translation error: offline"
+    },
+    "You are offline and this article has no cached translation. Switch to Apple Translation for offline use." : {
+      "comment" : "Translation error: offline with apple fallback"
     },
     "You can enable Read notifications in System Preferences." : {
       "comment" : "Notifications are not enabled."

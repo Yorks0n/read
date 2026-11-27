@@ -70,7 +70,7 @@ private final class AddAccountsSheetHostingController: NSHostingController<AddAc
 
 final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
-	private static let windowWidth = CGFloat(630.0)
+	private static let windowWidth = CGFloat(680.0)
 	private static let headerHeight = CGFloat(100.0)
 
 	private var viewControllers = [String: NSViewController]()
@@ -112,6 +112,18 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 				PreferencesHostingViewController(
 					rootView: RillinkAppearanceSettingsView(),
 					preferredSize: NSSize(width: Self.windowWidth, height: 268.0)
+				)
+			}
+		),
+		PreferencesTabSpec(
+			identifier: "Translation",
+			name: NSLocalizedString("Translation", comment: "Preferences"),
+			symbolName: "translate",
+			preferredBodyHeight: 468.0,
+			makeViewController: {
+				PreferencesHostingViewController(
+					rootView: TranslationSettingsView(),
+					preferredSize: NSSize(width: Self.windowWidth, height: 468.0)
 				)
 			}
 		),

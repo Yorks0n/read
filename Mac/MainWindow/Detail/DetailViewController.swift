@@ -68,6 +68,13 @@ final class DetailViewController: NSViewController, WKUIDelegate, NSTextFieldDel
 	private let findBarView = RillinkFloatingCardView(cornerRadius: 10.0)
 	private let findField = NSTextField()
 
+	// Lightweight translation status/error toast
+	private let translationToastView = RillinkFloatingCardView(cornerRadius: 9.0)
+	private let translationToastLabel = NSTextField(wrappingLabelWithString: "")
+	private var translationToastDismissWorkItem: DispatchWorkItem?
+	private var isExtractingArticle = false
+	private var isTranslatingArticle = false
+
 	private(set) var isFindBarVisible = false
 
 	private var typographyPopoverCreated = false
@@ -172,6 +179,7 @@ final class DetailViewController: NSViewController, WKUIDelegate, NSTextFieldDel
 		installReadingProgressBar()
 		installHeaderBarView()
 		installFindBarView()
+		installTranslationToastView()
 		installExtractionProgressView()
 		updateMouseoverLinkOverlay()
 		refreshHeaderBarForCurrentArticle()
@@ -186,10 +194,11 @@ final class DetailViewController: NSViewController, WKUIDelegate, NSTextFieldDel
 	// MARK: - API
 
 	func setExtracting(_ isExtracting: Bool) {
+		isExtractingArticle = isExtracting
 		guard isViewLoaded else {
 			return
 		}
-		extractionProgressView.setAnimating(isExtracting)
+		extractionProgressView.setAnimating(isExtractingArticle || isTranslatingArticle)
 	}
 
 	func setState(_ state: DetailState, mode: TimelineSourceMode) {
@@ -354,6 +363,7 @@ final class DetailViewController: NSViewController, WKUIDelegate, NSTextFieldDel
 			return
 		}
 		headerBarView.updateStatusIcons(isRead: currentArticle.status.read, isArchived: currentArticle.status.starred)
+		currentWebViewController?.translationController.updateArchivedFlag(currentArticle.status.starred)
 	}
 
 	// MARK: - NSTextFieldDelegate (In-Reader Find)
@@ -407,6 +417,24 @@ extension DetailViewController: DetailWebViewControllerDelegate {
 		setReadingProgress(progress)
 		headerBarView.setScrolled(y > 32)
 	}
+
+	func detailWebViewController(_ detailWebViewController: DetailWebViewController, translationStateDidChange mode: ArticleTranslationMode, progress: TranslationProgressState) {
+		guard detailWebViewController === currentWebViewController else {
+			return
+		}
+		headerBarView.updateTranslationState(mode: mode, progress: progress)
+		isTranslatingArticle = progress.isInProgress
+		if isViewLoaded {
+			extractionProgressView.setAnimating(isExtractingArticle || isTranslatingArticle)
+		}
+	}
+
+	func detailWebViewController(_ detailWebViewController: DetailWebViewController, didEmitTranslationToast message: String, isError: Bool) {
+		guard detailWebViewController === currentWebViewController else {
+			return
+		}
+		showTranslationToast(message: message, isError: isError)
+	}
 }
 
 // MARK: - Private
@@ -419,6 +447,11 @@ private extension DetailViewController {
 		}
 		let activeState = currentSourceMode == .regular ? detailStateForRegular : detailStateForSearch
 		headerBarView.update(for: activeState.article)
+		if let controller = currentWebViewController?.translationController {
+			headerBarView.updateTranslationState(mode: controller.currentMode, progress: controller.progressState)
+			isTranslatingArticle = controller.progressState.isInProgress
+			extractionProgressView.setAnimating(isExtractingArticle || isTranslatingArticle)
+		}
 		headerBarView.setScrolled(false)
 	}
 
@@ -430,7 +463,7 @@ private extension DetailViewController {
 	}
 
 	func bringOverlaysToFront() {
-		for overlay in [headerBarView, findBarView, readingProgressTrack, extractionProgressView, linkOverlayView] {
+		for overlay in [headerBarView, findBarView, translationToastView, readingProgressTrack, extractionProgressView, linkOverlayView] {
 			guard let overlay, overlay.superview === containerView else {
 				continue
 			}
@@ -457,6 +490,12 @@ private extension DetailViewController {
 				return
 			}
 			self.delegate?.detailViewControllerDidRequestToggleRead(self)
+		}
+		headerBarView.onToggleDefaultTranslation = { [weak self] in
+			self?.currentWebViewController?.translationController.toggleDefaultMode()
+		}
+		headerBarView.onOpenTranslationMenu = { [weak self] anchor in
+			self?.presentTranslationModeMenu(relativeTo: anchor)
 		}
 		headerBarView.onToggleArchive = { [weak self] in
 			guard let self else {
@@ -587,6 +626,127 @@ private extension DetailViewController {
 
 	@objc func closeFindClicked(_ sender: Any?) {
 		hideFindBar()
+	}
+
+	func presentTranslationModeMenu(relativeTo anchor: NSView) {
+		guard let controller = currentWebViewController?.translationController else {
+			return
+		}
+		let currentMode = controller.currentMode
+		let progress = controller.progressState
+
+		var items: [RillinkDropdownItem] = ArticleTranslationMode.allCases.map { mode in
+			RillinkDropdownItem(
+				id: "tx_mode_\(mode.rawValue)",
+				title: mode.displayName,
+				isSelected: mode == currentMode
+			) { [weak controller] in
+				controller?.setMode(mode)
+			}
+		}
+
+		items.append(.separator)
+
+		if progress.isInProgress {
+			items.append(RillinkDropdownItem(
+				id: "tx_cancel",
+				title: NSLocalizedString("Cancel Translation", comment: "Cancel translation menu item"),
+				isSelected: false
+			) { [weak controller] in
+				controller?.cancelTranslation()
+			})
+		} else {
+			items.append(RillinkDropdownItem(
+				id: "tx_retranslate",
+				title: NSLocalizedString("Re-translate", comment: "Retranslate menu item"),
+				isSelected: false
+			) { [weak controller] in
+				controller?.retranslate()
+			})
+		}
+
+		items.append(RillinkDropdownItem(
+			id: "tx_settings",
+			title: NSLocalizedString("Translation Settings…", comment: "Translation settings menu item"),
+			isSelected: false
+		) {
+			(NSApp.delegate as? AppDelegate)?.showPreferencesWindow(selectingTab: "Translation")
+		})
+
+		RillinkDropdownPresenter.shared.toggle(
+			items: items,
+			relativeTo: anchor,
+			alignTrailing: true,
+			minWidth: 196
+		)
+	}
+
+	func installTranslationToastView() {
+		translationToastView.translatesAutoresizingMaskIntoConstraints = false
+		translationToastView.isHidden = true
+		translationToastView.alphaValue = 0.0
+
+		translationToastLabel.translatesAutoresizingMaskIntoConstraints = false
+		translationToastLabel.font = NSFont.systemFont(ofSize: 12.0, weight: .medium)
+		translationToastLabel.textColor = DesignTokens.Colors.textPrimary
+		translationToastLabel.maximumNumberOfLines = 2
+		translationToastLabel.lineBreakMode = .byTruncatingTail
+		translationToastView.contentContainer.addSubview(translationToastLabel)
+
+		let clickGesture = NSClickGestureRecognizer(target: self, action: #selector(dismissTranslationToast))
+		translationToastView.addGestureRecognizer(clickGesture)
+
+		containerView.addSubview(translationToastView)
+		NSLayoutConstraint.activate([
+			translationToastView.topAnchor.constraint(equalTo: headerBarView.bottomAnchor, constant: 8),
+			translationToastView.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
+			translationToastView.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+
+			translationToastLabel.topAnchor.constraint(equalTo: translationToastView.contentContainer.topAnchor, constant: 8),
+			translationToastLabel.bottomAnchor.constraint(equalTo: translationToastView.contentContainer.bottomAnchor, constant: -8),
+			translationToastLabel.leadingAnchor.constraint(equalTo: translationToastView.contentContainer.leadingAnchor, constant: 12),
+			translationToastLabel.trailingAnchor.constraint(equalTo: translationToastView.contentContainer.trailingAnchor, constant: -12)
+		])
+	}
+
+	func showTranslationToast(message: String, isError: Bool) {
+		translationToastDismissWorkItem?.cancel()
+		translationToastLabel.stringValue = message
+		translationToastLabel.textColor = isError ? DesignTokens.Colors.gestureDelete : DesignTokens.Colors.textPrimary
+		translationToastView.isHidden = false
+		bringOverlaysToFront()
+
+		if Motion.reduceMotion {
+			translationToastView.alphaValue = 1.0
+		} else {
+			Motion.animate(duration: Motion.micro, timingFunction: Motion.easeOut) {
+				self.translationToastView.animator().alphaValue = 1.0
+			}
+		}
+
+		let dismissWork = DispatchWorkItem { [weak self] in
+			self?.dismissTranslationToast()
+		}
+		translationToastDismissWorkItem = dismissWork
+		DispatchQueue.main.asyncAfter(deadline: .now() + 3.8, execute: dismissWork)
+	}
+
+	@objc func dismissTranslationToast() {
+		translationToastDismissWorkItem?.cancel()
+		translationToastDismissWorkItem = nil
+		guard !translationToastView.isHidden else {
+			return
+		}
+		if Motion.reduceMotion {
+			translationToastView.alphaValue = 0.0
+			translationToastView.isHidden = true
+		} else {
+			Motion.animate(duration: Motion.micro, timingFunction: Motion.easeOut, animations: {
+				self.translationToastView.animator().alphaValue = 0.0
+			}, completion: { [weak self] in
+				self?.translationToastView.isHidden = true
+			})
+		}
 	}
 
 	func updateMouseoverLinkOverlay() {

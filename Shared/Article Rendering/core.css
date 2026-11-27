@@ -308,3 +308,158 @@ a.footnote {
 	max-width: 100% !important;
 	height: auto !important;
 }
+
+/* ==========================================================================
+   Reader Page Translation — Instant 3-Mode CSS & Zero-CLS Progressive Reveal
+   Modes: html[data-rillink-tx-mode="original" | "translated" | "bilingual"]
+   Styles: html[data-rillink-tx-style="accent-bar" | "subtle" | "standard"]
+   ========================================================================== */
+
+html {
+	overflow-anchor: auto;
+}
+
+/* Default / Original mode: hide all injected translation nodes cleanly. */
+html:not([data-rillink-tx-mode]) .rillink-tx-target,
+html:not([data-rillink-tx-mode]) .rillink-tx-target-inline,
+html:not([data-rillink-tx-mode]) .rillink-tx-title-sub,
+html[data-rillink-tx-mode="original"] .rillink-tx-target,
+html[data-rillink-tx-mode="original"] .rillink-tx-target-inline,
+html[data-rillink-tx-mode="original"] .rillink-tx-title-sub {
+	display: none !important;
+}
+
+/* Translated-only mode: hide source text once its translation is ready;
+   keep in-flight source visible at reduced opacity so there are no blank holes. */
+html[data-rillink-tx-mode="translated"] [data-rillink-tx-role="source"][data-rillink-tx-ready="1"]:not([data-rillink-tx-inline-host="1"]):not([data-rillink-tx-has-media="1"]) {
+	display: none !important;
+}
+
+html[data-rillink-tx-mode="translated"] [data-rillink-tx-role="source"][data-rillink-tx-ready="1"] > .rillink-tx-src-run {
+	display: none !important;
+}
+
+html[data-rillink-tx-mode="translated"] [data-rillink-tx-role="source"]:not([data-rillink-tx-ready="1"]) {
+	opacity: 0.45;
+	transition: opacity var(--motion-fast, 180ms) var(--motion-ease-out, ease);
+}
+
+html[data-rillink-tx-mode="translated"] .rillink-tx-title-sub {
+	font-size: 30px;
+	font-weight: 700;
+	line-height: 1.24;
+	letter-spacing: -0.025em;
+	margin: 0 0 12px 0;
+	text-wrap: pretty;
+	color: var(--article-title-color, inherit);
+}
+
+html[data-rillink-tx-mode="translated"] .rillink-tx-title-sub a {
+	color: inherit;
+	text-decoration: none;
+}
+
+html[data-rillink-tx-mode="translated"] .rillink-tx-target-inline {
+	display: inline;
+}
+
+/* Bilingual mode: Original main title on top, translated subtitle right underneath;
+   Original paragraph on top, translated paragraph grouped beneath it. */
+html[data-rillink-tx-mode="bilingual"] .articleTitle h1[data-rillink-tx-ready="1"] {
+	margin-bottom: 6px;
+}
+
+html[data-rillink-tx-mode="bilingual"] .rillink-tx-title-sub {
+	font-size: 20px;
+	font-weight: 550;
+	line-height: 1.35;
+	letter-spacing: -0.01em;
+	margin: 0 0 14px 0;
+	color: var(--reader-muted-color, var(--article-date-color, #68707C));
+	text-wrap: pretty;
+}
+
+html[data-rillink-tx-mode="bilingual"] .rillink-tx-title-sub a {
+	color: inherit;
+	text-decoration: none;
+}
+
+html[data-rillink-tx-mode="bilingual"] [data-rillink-tx-role="source"][data-rillink-tx-ready="1"]:not(h1):not(h2):not(h3):not(h4):not(h5):not(h6):not(li):not(td):not(th) {
+	margin-bottom: 0.42em;
+}
+
+html[data-rillink-tx-mode="bilingual"] .rillink-tx-target {
+	margin-top: 0;
+	margin-bottom: 1.15em;
+}
+
+html[data-rillink-tx-mode="bilingual"] h1.rillink-tx-target,
+html[data-rillink-tx-mode="bilingual"] h2.rillink-tx-target,
+html[data-rillink-tx-mode="bilingual"] h3.rillink-tx-target,
+html[data-rillink-tx-mode="bilingual"] h4.rillink-tx-target,
+html[data-rillink-tx-mode="bilingual"] h5.rillink-tx-target,
+html[data-rillink-tx-mode="bilingual"] h6.rillink-tx-target {
+	margin-top: 0.25em;
+	margin-bottom: 0.65em;
+	font-weight: 600;
+}
+
+html[data-rillink-tx-mode="bilingual"] .rillink-tx-target-inline {
+	display: block;
+	margin-top: 0.28em;
+}
+
+/* Bilingual visual styles */
+html[data-rillink-tx-mode="bilingual"][data-rillink-tx-style="accent-bar"] .rillink-tx-target,
+html[data-rillink-tx-mode="bilingual"][data-rillink-tx-style="accent-bar"] .rillink-tx-target-inline {
+	border-inline-start: 2px solid color-mix(in srgb, var(--accent-color, #3984E9) 34%, transparent);
+	padding-inline-start: 0.72em;
+	color: var(--reader-text-color, inherit);
+}
+
+html[data-rillink-tx-mode="bilingual"][data-rillink-tx-style="subtle"] .rillink-tx-target,
+html[data-rillink-tx-mode="bilingual"][data-rillink-tx-style="subtle"] .rillink-tx-target-inline {
+	color: var(--reader-muted-color, var(--article-date-color, #68707C));
+}
+
+html[data-rillink-tx-mode="bilingual"]:not([data-rillink-tx-style]) .rillink-tx-target,
+html[data-rillink-tx-mode="bilingual"]:not([data-rillink-tx-style]) .rillink-tx-target-inline,
+html[data-rillink-tx-mode="bilingual"][data-rillink-tx-style="standard"] .rillink-tx-target,
+html[data-rillink-tx-mode="bilingual"][data-rillink-tx-style="standard"] .rillink-tx-target-inline {
+	color: var(--reader-text-color, inherit);
+}
+
+/* Subtle in-flight indicator for currently visible translating paragraphs */
+@keyframes rillinkTxShimmer {
+	0% { opacity: 0.22; }
+	50% { opacity: 0.55; }
+	100% { opacity: 0.22; }
+}
+
+html[data-rillink-tx-mode="bilingual"] .rillink-tx-pending::after {
+	content: "";
+	display: block;
+	width: 38%;
+	max-width: 180px;
+	height: 0.65em;
+	margin-top: 0.45em;
+	border-radius: 4px;
+	background: color-mix(in srgb, var(--accent-color, #3984E9) 24%, var(--reader-hairline-color, #E7E9ED));
+	animation: rillinkTxShimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes rillinkTxReveal {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+
+.rillink-tx-revealed {
+	animation: rillinkTxReveal var(--motion-fast, 180ms) var(--motion-ease-out, ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.rillink-tx-revealed,
+	html[data-rillink-tx-mode="bilingual"] .rillink-tx-pending::after {
+		animation: none;
+	}
+}

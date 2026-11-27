@@ -219,7 +219,7 @@ import RSCore
 				title: isHidingRead
 					? NSLocalizedString("Show Read Items", comment: "Menu: Show Read Items")
 					: NSLocalizedString("Hide Read Items", comment: "Menu: Hide Read Items"),
-				systemImage: isHidingRead ? "eye.slash" : "eye",
+				systemImage: isHidingRead ? "eye" : "eye.slash",
 				isSelected: isHidingRead,
 				showsCheckmarkWhenSelected: false
 			) { [weak self] in
@@ -404,7 +404,7 @@ import RSCore
 					title: hiding
 						? NSLocalizedString("Show Read Items", comment: "Menu: Show Read Items")
 						: NSLocalizedString("Hide Read Items", comment: "Menu: Hide Read Items"),
-					systemImage: hiding ? "eye.slash" : "eye",
+					systemImage: hiding ? "eye" : "eye.slash",
 					isSelected: hiding,
 					showsCheckmarkWhenSelected: false
 				) { [weak timeline] in
@@ -562,12 +562,33 @@ import RSCore
 		]))
 
 		// 3. Reading Environment
+		let activeTranslationMode = activeReaderController?.translationController.currentMode ?? .original
+		let translateTitle: String
+		if activeTranslationMode == .original {
+			translateTitle = NSLocalizedString("Translate", comment: "Menu: Translate")
+		} else {
+			translateTitle = String(
+				format: NSLocalizedString("Translate · %@", comment: "Menu: Active translation mode"),
+				activeTranslationMode.displayName
+			)
+		}
 		groups.append(ActionMenuGroup(items: [
 			ActionMenuItem(
 				title: NSLocalizedString("Display", comment: "Menu: Reader Display"),
 				systemImage: "textformat.size",
 				submenu: .displaySettings
 			),
+			ActionMenuItem(
+				title: translateTitle,
+				systemImage: "translate",
+				isSelected: activeTranslationMode != .original,
+				showsCheckmarkWhenSelected: false,
+				longPressSubmenu: .screen { [weak self] in
+					self?.buildTranslationSubmenu() ?? ActionMenuScreen(groups: [])
+				}
+			) { [weak self] in
+				self?.handleReaderTranslateTap()
+			},
 			ActionMenuItem(
 				title: NSLocalizedString("Reload Article", comment: "Menu: Reload Article"),
 				systemImage: "arrow.clockwise"
@@ -993,7 +1014,67 @@ import RSCore
 		return ActionMenuScreen(header: header, groups: [ActionMenuGroup(items: items)])
 	}
 
-	// MARK: - Submenus (Ordering & Grouping, Source Filter, Mark Old Articles Read)
+	// MARK: - Submenus (Translation, Ordering & Grouping, Source Filter, Mark Old Articles Read)
+
+	private func handleReaderTranslateTap() {
+		TranslationSettingsStore.shared.syncConfigurationWithiCloud()
+		if !TranslationSettingsStore.shared.isServiceConfigured {
+			showTranslationSettings()
+			return
+		}
+		activeReaderController?.translationController.toggleDefaultMode()
+	}
+
+	private func buildTranslationSubmenu() -> ActionMenuScreen {
+		let controller = activeReaderController?.translationController
+		let currentMode = controller?.currentMode ?? .original
+		let progress = controller?.progressState ?? .idle
+		let settings = TranslationSettingsStore.shared.config
+
+		let modeItems: [ActionMenuItem] = ArticleTranslationMode.allCases.map { mode in
+			ActionMenuItem(
+				title: mode.displayName,
+				systemImage: mode.symbolName,
+				isSelected: mode == currentMode
+			) { [weak controller] in
+				controller?.setMode(mode)
+			}
+		}
+
+		var actionItems = [ActionMenuItem]()
+		if progress.isInProgress {
+			actionItems.append(ActionMenuItem(
+				title: NSLocalizedString("Cancel Translation", comment: "Menu: Cancel Translation"),
+				systemImage: "xmark.circle",
+				isDestructive: true
+			) { [weak controller] in
+				controller?.cancelTranslation()
+			})
+		} else {
+			actionItems.append(ActionMenuItem(
+				title: NSLocalizedString("Re-translate", comment: "Menu: Re-translate"),
+				systemImage: "arrow.clockwise"
+			) { [weak controller] in
+				controller?.retranslate()
+			})
+		}
+
+		actionItems.append(ActionMenuItem(
+			title: NSLocalizedString("Translation Settings", comment: "Menu: Translation Settings"),
+			systemImage: "gearshape"
+		) { [weak self] in
+			self?.showTranslationSettings()
+		})
+
+		let subtitle = "\(settings.providerKind.shortName) · \(TranslationTargetLanguage.label(forCode: settings.resolvedTargetLanguageCode))"
+		return ActionMenuScreen(
+			header: ActionMenuHeader(title: NSLocalizedString("Translate", comment: "Translate submenu header"), subtitle: subtitle),
+			groups: [
+				ActionMenuGroup(items: modeItems),
+				ActionMenuGroup(items: actionItems)
+			]
+		)
+	}
 
 	private func buildOrderingGroupingSubmenu(isArchive: Bool) -> ActionMenuScreen {
 		let currentOrder = AppDefaults.timelineOrderingMode
@@ -1151,6 +1232,22 @@ import RSCore
 	func showNewsletterSettings() {
 		let view = NavigationStack {
 			IMAPNewsletterSettingsView()
+				.toolbar {
+					ToolbarItem(placement: .confirmationAction) {
+						Button(NSLocalizedString("Done", comment: "Done")) { [weak rootViewController] in
+							rootViewController?.dismiss(animated: true)
+						}
+					}
+				}
+		}
+		let hosting = UIHostingController(rootView: view)
+		hosting.modalPresentationStyle = .formSheet
+		rootViewController.present(hosting, animated: true)
+	}
+
+	func showTranslationSettings() {
+		let view = NavigationStack {
+			TranslationSettingsView()
 				.toolbar {
 					ToolbarItem(placement: .confirmationAction) {
 						Button(NSLocalizedString("Done", comment: "Done")) { [weak rootViewController] in

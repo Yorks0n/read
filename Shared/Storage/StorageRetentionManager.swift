@@ -13,13 +13,14 @@ import Images
 struct LocalStorageUsage: Equatable, Sendable {
 	let databasesBytes: Int64
 	let imageCacheBytes: Int64
+	let translationCacheBytes: Int64
 	let tempCacheBytes: Int64
 
 	var totalBytes: Int64 {
-		databasesBytes + imageCacheBytes + tempCacheBytes
+		databasesBytes + imageCacheBytes + translationCacheBytes + tempCacheBytes
 	}
 
-	static let zero = LocalStorageUsage(databasesBytes: 0, imageCacheBytes: 0, tempCacheBytes: 0)
+	static let zero = LocalStorageUsage(databasesBytes: 0, imageCacheBytes: 0, translationCacheBytes: 0, tempCacheBytes: 0)
 }
 
 /// Coordinates RSS article retention policies, periodic local image/database cache maintenance,
@@ -129,6 +130,7 @@ struct LocalStorageUsage: Equatable, Sendable {
 
 	func calculateLocalStorageUsage() async -> LocalStorageUsage {
 		let imageCacheBytes = await ImageCacheManager.currentDiskUsageBytes()
+		let translationStats = await TranslationCacheStore.shared.calculateDiskStats()
 		let dataFolderURL = AppConfig.dataFolder
 		let imagesDBPath = ImageDatabase.shared.databasePath
 		let excludedPaths = Set([imagesDBPath, "\(imagesDBPath)-wal", "\(imagesDBPath)-shm"])
@@ -143,6 +145,7 @@ struct LocalStorageUsage: Equatable, Sendable {
 		return LocalStorageUsage(
 			databasesBytes: databasesBytes,
 			imageCacheBytes: imageCacheBytes,
+			translationCacheBytes: translationStats.totalBytes,
 			tempCacheBytes: urlCacheDiskBytes + tempFilesBytes
 		)
 	}
@@ -153,6 +156,7 @@ struct LocalStorageUsage: Equatable, Sendable {
 	func applyRetentionPolicyAndCompactNow() async -> Int {
 		let purgedArticles = await purgeExpiredArticlesAcrossAllAccounts()
 		_ = await ImageCacheManager.pruneCache()
+		_ = await TranslationCacheStore.shared.pruneCache()
 		await cleanUpOrphanedTempFiles()
 		await compactDatabases()
 		UserDefaults.standard.set(Date(), forKey: Self.lastMaintenanceDateKey)
@@ -164,6 +168,7 @@ struct LocalStorageUsage: Equatable, Sendable {
 	@discardableResult
 	func clearLocalImageAndWebCacheNow() async -> Int {
 		let removedImages = await ImageCacheManager.clearArticleImages()
+		_ = await TranslationCacheStore.shared.clearPurgeableCache()
 		URLCache.shared.removeAllCachedResponses()
 		await cleanUpOrphanedTempFiles(ignoreAge: true)
 		await ImageDatabase.shared.vacuum()
@@ -212,6 +217,7 @@ struct LocalStorageUsage: Equatable, Sendable {
 
 		let purgedCount = await purgeExpiredArticlesAcrossAllAccounts()
 		let imageResult = await ImageCacheManager.pruneCache()
+		_ = await TranslationCacheStore.shared.pruneCache()
 		await cleanUpOrphanedTempFiles()
 
 		let lastVacuum = UserDefaults.standard.object(forKey: Self.lastVacuumDateKey) as? Date

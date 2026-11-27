@@ -15,6 +15,8 @@ final class DetailHeaderBarView: NSView {
 	var onBackToManagement: (() -> Void)?
 	var onToggleFocusMode: (() -> Void)?
 	var onToggleRead: (() -> Void)?
+	var onToggleDefaultTranslation: (() -> Void)?
+	var onOpenTranslationMenu: ((NSView) -> Void)?
 	var onToggleArchive: (() -> Void)?
 	var onFindInArticle: (() -> Void)?
 	var onOpenTypographyPopover: ((NSView) -> Void)?
@@ -25,6 +27,7 @@ final class DetailHeaderBarView: NSView {
 	private let focusButton = DetailQuietBarButton()
 
 	private let readDotButton = DetailQuietBarButton()
+	private let translateButton = DetailTranslateBarButton()
 	private let archiveButton = DetailQuietBarButton()
 	private let findButton = DetailQuietBarButton()
 	private let typographyButton = DetailQuietBarButton()
@@ -36,6 +39,8 @@ final class DetailHeaderBarView: NSView {
 	private var isFocusMode = false
 	private var isRead = true
 	private var isArchived = false
+	private var translationMode: ArticleTranslationMode = .original
+	private var translationProgress: TranslationProgressState = .idle
 	private var isScrolled = false
 	private var isHovered = false
 	private var trackingAreaRef: NSTrackingArea?
@@ -106,17 +111,26 @@ final class DetailHeaderBarView: NSView {
 	func update(for article: Article?) {
 		guard let article else {
 			readDotButton.isHidden = true
+			translateButton.isHidden = true
 			archiveButton.isHidden = true
 			findButton.isHidden = true
 			trashButton.isHidden = true
 			return
 		}
 		readDotButton.isHidden = article.isTrashedArticle
+		translateButton.isHidden = false
 		archiveButton.isHidden = article.isTrashedArticle
 		findButton.isHidden = false
 		trashButton.isHidden = !article.canMoveToTrash
 
 		updateStatusIcons(isRead: article.status.read, isArchived: article.status.starred)
+		updateTranslationAppearance()
+	}
+
+	func updateTranslationState(mode: ArticleTranslationMode, progress: TranslationProgressState) {
+		self.translationMode = mode
+		self.translationProgress = progress
+		updateTranslationAppearance()
 	}
 
 	func updateStatusIcons(isRead: Bool, isArchived: Bool) {
@@ -182,7 +196,7 @@ private extension DetailHeaderBarView {
 			action: #selector(focusClicked(_:))
 		)
 
-		// Right: Read/Unread dot + `Archive`/`Archived` + `🔍` Find + `Aa` + `🗑` Trash
+		// Right: Read/Unread dot + Translate + `Archive`/`Archived` + `🔍` Find + `Aa` + `🗑` Trash
 		configureIconButton(
 			readDotButton,
 			symbol: "circle",
@@ -190,6 +204,16 @@ private extension DetailHeaderBarView {
 			tooltip: NSLocalizedString("Toggle Read (M)", comment: "Toggle Read"),
 			action: #selector(readClicked(_:))
 		)
+		translateButton.translatesAutoresizingMaskIntoConstraints = false
+		translateButton.isBordered = false
+		translateButton.wantsLayer = true
+		translateButton.layer?.cornerRadius = 6.0
+		translateButton.onShortClick = { [weak self] in
+			self?.onToggleDefaultTranslation?()
+		}
+		translateButton.onLongPressOrRightClick = { [weak self] anchor in
+			self?.onOpenTranslationMenu?(anchor)
+		}
 		configureLabelledButton(
 			archiveButton,
 			symbol: "archivebox",
@@ -229,7 +253,7 @@ private extension DetailHeaderBarView {
 		leftStack.spacing = 4
 		addSubview(leftStack)
 
-		let rightStack = NSStackView(views: [readDotButton, archiveButton, findButton, typographyButton, trashButton])
+		let rightStack = NSStackView(views: [readDotButton, translateButton, archiveButton, findButton, typographyButton, trashButton])
 		rightStack.translatesAutoresizingMaskIntoConstraints = false
 		rightStack.orientation = .horizontal
 		rightStack.alignment = .centerY
@@ -252,6 +276,8 @@ private extension DetailHeaderBarView {
 			focusButton.heightAnchor.constraint(equalToConstant: 26),
 			readDotButton.widthAnchor.constraint(equalToConstant: 26),
 			readDotButton.heightAnchor.constraint(equalToConstant: 26),
+			translateButton.widthAnchor.constraint(equalToConstant: 26),
+			translateButton.heightAnchor.constraint(equalToConstant: 26),
 			archiveButton.heightAnchor.constraint(equalToConstant: 26),
 			findButton.widthAnchor.constraint(equalToConstant: 26),
 			findButton.heightAnchor.constraint(equalToConstant: 26),
@@ -312,6 +338,30 @@ private extension DetailHeaderBarView {
 		focusButton.isActiveTint = isFocusMode
 	}
 
+	func updateTranslationAppearance() {
+		let isActive = translationMode != .original || translationProgress.isInProgress
+		let cfg = NSImage.SymbolConfiguration(pointSize: 12.5, weight: isActive ? .medium : .regular)
+		let symbol = NSImage(systemSymbolName: "translate", accessibilityDescription: NSLocalizedString("Translate", comment: "Translate button"))?
+			.withSymbolConfiguration(cfg)
+		translateButton.image = symbol
+		translateButton.contentTintColor = isActive ? DesignTokens.Colors.accentAction : DesignTokens.Colors.textMetadata
+		translateButton.isActiveTint = isActive
+
+		switch translationMode {
+		case .original:
+			let defaultLabel = TranslationSettingsStore.shared.config.defaultMode.displayName
+			translateButton.toolTip = String(
+				format: NSLocalizedString("Translate (%@) · Hold or Right-Click for Modes", comment: "Translate button tooltip idle"),
+				defaultLabel
+			)
+		case .translated, .bilingual:
+			translateButton.toolTip = String(
+				format: NSLocalizedString("%@ · Click for Original · Hold or Right-Click for Modes", comment: "Translate button tooltip active"),
+				translationMode.displayName
+			)
+		}
+	}
+
 	func applyColors() {
 		effectiveAppearance.performAsCurrentDrawingAppearance {
 			layer?.backgroundColor = DesignTokens.Colors.surfaceCanvas.cgColor
@@ -328,6 +378,7 @@ private extension DetailHeaderBarView {
 		updateBackButtonTitle()
 		updateFocusButtonAppearance()
 		updateStatusIcons(isRead: isRead, isArchived: isArchived)
+		updateTranslationAppearance()
 	}
 
 	func updateRestOpacity(animated: Bool) {
@@ -357,7 +408,7 @@ private extension DetailHeaderBarView {
 	@objc func trashClicked(_ sender: Any?) { onMoveToTrash?() }
 }
 
-private final class DetailQuietBarButton: NSButton {
+private class DetailQuietBarButton: NSButton {
 
 	var isActiveTint = false {
 		didSet {
@@ -439,5 +490,62 @@ private final class DetailQuietBarButton: NSButton {
 			}
 			Motion.animateHoverLayer(layer, backgroundColor: bg, animated: animated)
 		}
+	}
+}
+
+/// Reader Translate button supporting single-click default-mode toggle and
+/// press-and-hold (0.35s) or right-click mode menu popup.
+private final class DetailTranslateBarButton: DetailQuietBarButton {
+
+	var onShortClick: (() -> Void)?
+	var onLongPressOrRightClick: ((NSView) -> Void)?
+
+	private var longPressWorkItem: DispatchWorkItem?
+	private var didTriggerLongPress = false
+
+	override func mouseDown(with event: NSEvent) {
+		if event.modifierFlags.contains(.control) {
+			onLongPressOrRightClick?(self)
+			return
+		}
+		didTriggerLongPress = false
+		longPressWorkItem?.cancel()
+
+		let workItem = DispatchWorkItem { [weak self] in
+			guard let self else {
+				return
+			}
+			self.didTriggerLongPress = true
+			self.onLongPressOrRightClick?(self)
+		}
+		longPressWorkItem = workItem
+		DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: workItem)
+	}
+
+	override func mouseDragged(with event: NSEvent) {
+		let location = convert(event.locationInWindow, from: nil)
+		if !bounds.insetBy(dx: -8, dy: -8).contains(location) {
+			longPressWorkItem?.cancel()
+			longPressWorkItem = nil
+		}
+	}
+
+	override func mouseUp(with event: NSEvent) {
+		longPressWorkItem?.cancel()
+		longPressWorkItem = nil
+		guard !didTriggerLongPress else {
+			didTriggerLongPress = false
+			return
+		}
+		let location = convert(event.locationInWindow, from: nil)
+		if bounds.contains(location) {
+			onShortClick?()
+		}
+	}
+
+	override func rightMouseDown(with event: NSEvent) {
+		longPressWorkItem?.cancel()
+		longPressWorkItem = nil
+		onLongPressOrRightClick?(self)
 	}
 }

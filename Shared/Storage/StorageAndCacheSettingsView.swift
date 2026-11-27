@@ -117,6 +117,16 @@ struct StorageAndCacheSettingsView: View {
 				}
 
 				HStack {
+					Text(NSLocalizedString("Translation Cache", comment: "Translation cache storage row"))
+					Spacer()
+					if !isLoadingUsage {
+						Text(Self.formatBytes(storageUsage.translationCacheBytes))
+							.foregroundStyle(.secondary)
+							.monospacedDigit()
+					}
+				}
+
+				HStack {
 					Text(NSLocalizedString("Offline Archive Storage", comment: "Archive offline storage row"))
 					Spacer()
 					Text(String(format: NSLocalizedString("%d saved articles", comment: "Archive saved articles count"), ArchiveStorage.shared.archivedFolderCount))

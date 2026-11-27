@@ -63,6 +63,8 @@ public extension URLRequest {
 			assertionFailure("Refresh tokens are used to replace expired access tokens. Did you mean to use `accessToken` instead?")
 		case .imapAppPassword:
 			assertionFailure("IMAP app passwords are used by EmailImporter, not HTTP URLRequest.")
+		case .translationAPIKey:
+			setValue("Bearer \(credentials.secret)", forHTTPHeaderField: HTTPRequestHeader.authorization)
 		}
 
 		guard let conditionalGet = conditionalGet else {

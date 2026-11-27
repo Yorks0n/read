@@ -53,7 +53,9 @@ struct RillinkSettingsDropdown<Selection: Hashable>: View {
 		if label.isEmpty {
 			dropdownControl
 		} else {
-			LabeledContent(label) {
+			HStack(alignment: .center, spacing: 12) {
+				Text(label)
+				Spacer(minLength: 12)
 				dropdownControl
 			}
 		}
@@ -150,6 +152,14 @@ private final class RillinkDropdownTriggerButton: NSView {
 	override var intrinsicContentSize: NSSize {
 		let labelW = ceil(titleLabel.intrinsicContentSize.width)
 		return NSSize(width: max(84, labelW + 34), height: 28)
+	}
+
+	override var firstBaselineOffsetFromTop: CGFloat {
+		18.5
+	}
+
+	override var lastBaselineOffsetFromBottom: CGFloat {
+		9.5
 	}
 
 	private func commonInit() {

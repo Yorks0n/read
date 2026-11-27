@@ -144,11 +144,24 @@ private extension WebViewConfiguration {
 		for script in articleScripts {
 			userContentController.addUserScript(script)
 		}
+		if let translationScript {
+			userContentController.addUserScript(translationScript)
+		}
 		if let contentBlockingRuleList {
 			userContentController.add(contentBlockingRuleList)
 		}
 		return userContentController
 	}
+
+	/// Injected in `WKContentWorld.defaultClient` so Reader Page Translation continues working
+	/// even when `allowsContentJavaScript` is disabled for an article or globally.
+	static let translationScript: WKUserScript? = {
+		guard let scriptURL = Bundle.main.url(forResource: "translation", withExtension: "js"),
+			  let scriptSource = try? String(contentsOf: scriptURL, encoding: .utf8) else {
+			return nil
+		}
+		return WKUserScript(source: scriptSource, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
+	}()
 
 	static let articleScripts: [WKUserScript] = {
 #if os(iOS)

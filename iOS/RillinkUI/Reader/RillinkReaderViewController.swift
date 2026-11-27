@@ -12,6 +12,7 @@
 //
 
 import UIKit
+import SwiftUI
 @preconcurrency import WebKit
 import SafariServices
 import Articles
@@ -24,6 +25,7 @@ import Images
 
 	weak var coordinator: RillinkAppCoordinator?
 	let session: ReadingSession
+	let translationController = ArticleTranslationController()
 
 	private struct MessageName {
 		static let openNextArticle = "openNextArticle"
@@ -41,6 +43,11 @@ import Images
 	private var currentScrollY: Int = 0
 	private let scrollSaveQueue = CoalescingQueue(name: "RillinkReaderScrollSave", interval: 0.4, maxInterval: 0.8)
 	private let extractionProgressBar = UIProgressView(progressViewStyle: .bar)
+	private let translationToastContainer = UIView()
+	private let translationToastLabel = UILabel()
+	private var translationToastWorkItem: DispatchWorkItem?
+	private var translationHostController: UIHostingController<AppleTranslationHostView>?
+	private var lastBoundRenderIdentity: String?
 
 	var currentArticle: Article? {
 		session.currentArticle
@@ -64,6 +71,7 @@ import Images
 		view.backgroundColor = DesignTokens.Colors.surfaceCanvas
 		setupWebView()
 		setupExtractionProgressBar()
+		setupTranslationInfrastructure()
 		registerNotifications()
 		renderCurrentArticle(animated: false)
 	}
@@ -114,6 +122,7 @@ import Images
 		ucc.add(WrapperScriptMessageHandler(self), name: MessageName.imageWasClicked)
 		ucc.add(WrapperScriptMessageHandler(self), name: MessageName.imageWasShown)
 		ucc.add(WrapperScriptMessageHandler(self), name: MessageName.mediaSourceURLs)
+		ucc.add(WrapperScriptMessageHandler(self), contentWorld: .defaultClient, name: ArticleTranslationController.visibleBlocksMessageName)
 
 		let web = WKWebView(frame: .zero, configuration: config)
 		web.translatesAutoresizingMaskIntoConstraints = false
@@ -174,6 +183,131 @@ import Images
 		center.addObserver(self, selector: #selector(handleTypographyDidChange), name: .readerTypographyDidChange, object: nil)
 		center.addObserver(self, selector: #selector(handleThemeDidChange), name: .CurrentArticleThemeDidChangeNotification, object: nil)
 		center.addObserver(self, selector: #selector(handleAccentColorDidChange), name: .accentColorDidChange, object: nil)
+		center.addObserver(self, selector: #selector(handleStatusesDidChange(_:)), name: .StatusesDidChange, object: nil)
+	}
+
+	private func setupTranslationInfrastructure() {
+		let hostVC = UIHostingController(rootView: AppleTranslationHostView(bridge: translationController.appleBridge))
+		addChild(hostVC)
+		hostVC.view.backgroundColor = .clear
+		hostVC.view.isUserInteractionEnabled = false
+		hostVC.view.alpha = 0.01
+		hostVC.view.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+		view.addSubview(hostVC.view)
+		hostVC.didMove(toParent: self)
+		translationHostController = hostVC
+
+		// Lightweight floating toast pill for translation errors / same-language notices
+		translationToastContainer.translatesAutoresizingMaskIntoConstraints = false
+		translationToastContainer.backgroundColor = DesignTokens.Colors.surfaceMenuRow
+		translationToastContainer.layer.cornerRadius = 12
+		translationToastContainer.layer.borderWidth = 0.5
+		translationToastContainer.layer.borderColor = DesignTokens.Colors.borderHairline.resolvedColor(with: traitCollection).cgColor
+		translationToastContainer.layer.shadowColor = UIColor.black.cgColor
+		translationToastContainer.layer.shadowOpacity = 0.14
+		translationToastContainer.layer.shadowRadius = 10
+		translationToastContainer.layer.shadowOffset = CGSize(width: 0, height: 4)
+		translationToastContainer.alpha = 0
+		translationToastContainer.isHidden = true
+
+		translationToastLabel.translatesAutoresizingMaskIntoConstraints = false
+		translationToastLabel.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+		translationToastLabel.textColor = DesignTokens.Colors.textPrimary
+		translationToastLabel.numberOfLines = 2
+		translationToastLabel.textAlignment = .center
+		translationToastContainer.addSubview(translationToastLabel)
+
+		let dismissTap = UITapGestureRecognizer(target: self, action: #selector(dismissTranslationToast))
+		translationToastContainer.addGestureRecognizer(dismissTap)
+
+		view.addSubview(translationToastContainer)
+		NSLayoutConstraint.activate([
+			translationToastContainer.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+			translationToastContainer.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+			translationToastContainer.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 20),
+			translationToastContainer.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
+
+			translationToastLabel.topAnchor.constraint(equalTo: translationToastContainer.topAnchor, constant: 9),
+			translationToastLabel.bottomAnchor.constraint(equalTo: translationToastContainer.bottomAnchor, constant: -9),
+			translationToastLabel.leadingAnchor.constraint(equalTo: translationToastContainer.leadingAnchor, constant: 14),
+			translationToastLabel.trailingAnchor.constraint(equalTo: translationToastContainer.trailingAnchor, constant: -14)
+		])
+
+		translationController.onStateDidChange = { [weak self] _, progress in
+			self?.updateTranslationProgressBar(for: progress)
+		}
+		translationController.onToastMessage = { [weak self] message, isError in
+			self?.showTranslationToast(message: message, isError: isError)
+		}
+	}
+
+	@objc private func handleStatusesDidChange(_ notification: Notification) {
+		guard let article = currentArticle,
+			  let changedIDs = notification.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String>,
+			  changedIDs.contains(article.articleID) else {
+			return
+		}
+		translationController.updateArchivedFlag(article.status.starred)
+	}
+
+	private func updateTranslationProgressBar(for progress: TranslationProgressState) {
+		guard articleExtractor == nil else {
+			return
+		}
+		switch progress {
+		case .preparing, .translating:
+			extractionProgressBar.setProgress(Float(progress.fractionCompleted), animated: true)
+			if extractionProgressBar.alpha < 1 {
+				UIView.animate(withDuration: 0.16) {
+					self.extractionProgressBar.alpha = 1
+				}
+			}
+		case .completed:
+			extractionProgressBar.setProgress(1.0, animated: true)
+			UIView.animate(withDuration: 0.25, delay: 0.12) {
+				self.extractionProgressBar.alpha = 0
+			}
+		case .idle, .skippedSameLanguage, .failed:
+			UIView.animate(withDuration: 0.18) {
+				self.extractionProgressBar.alpha = 0
+			}
+		}
+	}
+
+	private func showTranslationToast(message: String, isError: Bool) {
+		translationToastWorkItem?.cancel()
+		translationToastLabel.text = message
+		translationToastLabel.textColor = isError ? DesignTokens.Colors.destructive : DesignTokens.Colors.textPrimary
+		translationToastContainer.layer.borderColor = DesignTokens.Colors.borderHairline.resolvedColor(with: traitCollection).cgColor
+		translationToastContainer.isHidden = false
+		view.bringSubviewToFront(translationToastContainer)
+
+		if isError {
+			Haptics.notify(.warning)
+		}
+
+		UIView.animate(withDuration: 0.18) {
+			self.translationToastContainer.alpha = 1
+		}
+
+		let workItem = DispatchWorkItem { [weak self] in
+			self?.dismissTranslationToast()
+		}
+		translationToastWorkItem = workItem
+		DispatchQueue.main.asyncAfter(deadline: .now() + 3.6, execute: workItem)
+	}
+
+	@objc private func dismissTranslationToast() {
+		translationToastWorkItem?.cancel()
+		translationToastWorkItem = nil
+		guard !translationToastContainer.isHidden else {
+			return
+		}
+		UIView.animate(withDuration: 0.18, animations: {
+			self.translationToastContainer.alpha = 0
+		}, completion: { [weak self] _ in
+			self?.translationToastContainer.isHidden = true
+		})
 	}
 
 	@objc private func handleTypographyDidChange() {
@@ -204,6 +338,12 @@ import Images
 	func renderCurrentArticle(animated: Bool) {
 		guard let article = currentArticle else {
 			return
+		}
+
+		let renderIdentity = "\(article.accountID)|\(article.articleID)|\(isShowingExtractedArticle)"
+		if lastBoundRenderIdentity != renderIdentity {
+			lastBoundRenderIdentity = renderIdentity
+			translationController.bind(webView: webView, article: article)
 		}
 
 		// Mark as read on opening if enabled in Settings (Spec Section 16).
@@ -445,6 +585,7 @@ extension RillinkReaderViewController: WKNavigationDelegate, WKUIDelegate, WKScr
 
 	func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
 		applyLiveTypography(animated: false)
+		translationController.handlePageDidFinishLoading()
 	}
 
 	func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
@@ -486,6 +627,8 @@ extension RillinkReaderViewController: WKNavigationDelegate, WKUIDelegate, WKScr
 			navigateToNextArticle()
 		case MessageName.mediaSourceURLs:
 			mediaSourceURLs = Set((message.body as? [String]) ?? [])
+		case ArticleTranslationController.visibleBlocksMessageName:
+			translationController.handleVisibleBlocksMessage(message.body)
 		default:
 			break
 		}

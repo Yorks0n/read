@@ -217,6 +217,10 @@ private extension MagicPlusOverlayView {
 		urlTextField.font = NSFont.systemFont(ofSize: 13)
 		urlTextField.bezelStyle = .roundedBezel
 		urlTextField.usesSingleLineMode = true
+		urlTextField.maximumNumberOfLines = 1
+		urlTextField.lineBreakMode = .byTruncatingTail
+		urlTextField.cell?.wraps = false
+		urlTextField.cell?.isScrollable = true
 		urlTextField.target = self
 		urlTextField.action = #selector(submitQuickSave(_:))
 		quickSaveCard.contentContainer.addSubview(urlTextField)
@@ -306,7 +310,7 @@ private extension MagicPlusOverlayView {
 		toastLabel.textColor = DesignTokens.Colors.textPrimary
 	}
 
-	func rebuildMenuItems(for context: MagicPlusContext) {
+	func rebuildMenuItems(for _: MagicPlusContext) {
 		for view in menuStack.arrangedSubviews {
 			menuStack.removeArrangedSubview(view)
 			view.removeFromSuperview()
@@ -358,13 +362,7 @@ private extension MagicPlusOverlayView {
 			}
 		)
 
-		var ordered: [ItemSpec]
-		switch context {
-		case .subscriptions:
-			ordered = [addSub, saveLink, newFolder]
-		case .inbox, .general:
-			ordered = [saveLink, addSub, newFolder]
-		}
+		var ordered: [ItemSpec] = [saveLink, addSub, newFolder]
 		if !NewsletterSyncManager.shared.hasConfiguredMailbox {
 			ordered.append(newsletter)
 		}

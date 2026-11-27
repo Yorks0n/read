@@ -62,6 +62,7 @@ public enum CredentialsType: String, CaseIterable, Sendable {
 	case oauthAccessTokenSecret = "oauthAccessTokenSecret"
 	case oauthRefreshToken = "oauthRefreshToken"
 	case imapAppPassword = "imapAppPassword"
+	case translationAPIKey = "translationAPIKey"
 }
 
 nonisolated public struct Credentials: Equatable, Sendable {

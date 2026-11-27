@@ -210,6 +210,7 @@ struct ActionMenuHeader {
 	let isEnabled: Bool
 	let keepsOverlayOpen: Bool
 	let submenu: ActionMenuSubmenu?
+	let longPressSubmenu: ActionMenuSubmenu?
 	let handler: (() -> Void)?
 
 	init(
@@ -223,6 +224,7 @@ struct ActionMenuHeader {
 		isEnabled: Bool = true,
 		keepsOverlayOpen: Bool = false,
 		submenu: ActionMenuSubmenu? = nil,
+		longPressSubmenu: ActionMenuSubmenu? = nil,
 		handler: (() -> Void)? = nil
 	) {
 		self.id = id
@@ -235,6 +237,7 @@ struct ActionMenuHeader {
 		self.isEnabled = isEnabled
 		self.keepsOverlayOpen = keepsOverlayOpen
 		self.submenu = submenu
+		self.longPressSubmenu = longPressSubmenu
 		self.handler = handler
 	}
 }

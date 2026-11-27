@@ -102,6 +102,8 @@ import Images
 		NetworkMonitor.shared.start()
 		ReadLaterManager.shared.start()
 		NewsletterSyncManager.shared.start()
+		TranslationSettingsStore.shared.start()
+		TranslationCacheStore.shared.start()
 		TrashRetentionManager.shared.start()
 		StorageRetentionManager.shared.start()
 		_ = ArchiveStorage.shared

@@ -433,9 +433,15 @@ import UIKit
 		}
 
 		for item in group.items {
-			let row = OverlayActionRowButton(item: item) { [weak self] tapped in
-				self?.handleItemSelection(tapped)
-			}
+			let row = OverlayActionRowButton(
+				item: item,
+				onTap: { [weak self] tapped in
+					self?.handleItemSelection(tapped)
+				},
+				onLongPress: { [weak self] pressed in
+					self?.handleItemLongPress(pressed)
+				}
+			)
 			stack.addArrangedSubview(row)
 		}
 
@@ -450,6 +456,14 @@ import UIKit
 			wrapper.widthAnchor.constraint(equalToConstant: bounds.width > 0 ? bounds.width : UIScreen.main.bounds.width)
 		])
 		return wrapper
+	}
+
+	private func handleItemLongPress(_ item: ActionMenuItem) {
+		guard item.isEnabled, let submenu = item.longPressSubmenu else {
+			return
+		}
+		Haptics.selection()
+		pushSubmenu(submenu)
 	}
 
 	private func handleItemSelection(_ item: ActionMenuItem) {
@@ -611,13 +625,19 @@ extension ContextualActionOverlayView: UIGestureRecognizerDelegate {
 
 	private let item: ActionMenuItem
 	private let onTap: (ActionMenuItem) -> Void
+	private let onLongPress: ((ActionMenuItem) -> Void)?
 	private let titleLabel = UILabel()
 	private let iconImageView = UIImageView()
 	private let checkImageView = UIImageView()
 
-	init(item: ActionMenuItem, onTap: @escaping (ActionMenuItem) -> Void) {
+	init(
+		item: ActionMenuItem,
+		onTap: @escaping (ActionMenuItem) -> Void,
+		onLongPress: ((ActionMenuItem) -> Void)? = nil
+	) {
 		self.item = item
 		self.onTap = onTap
+		self.onLongPress = onLongPress
 		super.init(frame: .zero)
 		setup()
 	}
@@ -694,6 +714,13 @@ extension ContextualActionOverlayView: UIGestureRecognizerDelegate {
 		])
 
 		addTarget(self, action: #selector(handleTouchUpInside), for: .touchUpInside)
+
+		if item.longPressSubmenu != nil {
+			let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPressGesture(_:)))
+			longPress.minimumPressDuration = 0.35
+			longPress.cancelsTouchesInView = true
+			addGestureRecognizer(longPress)
+		}
 	}
 
 	override var isHighlighted: Bool {
@@ -707,6 +734,14 @@ extension ContextualActionOverlayView: UIGestureRecognizerDelegate {
 
 	@objc private func handleTouchUpInside() {
 		onTap(item)
+	}
+
+	@objc private func handleLongPressGesture(_ gesture: UILongPressGestureRecognizer) {
+		guard gesture.state == .began else {
+			return
+		}
+		isHighlighted = false
+		onLongPress?(item)
 	}
 }
 

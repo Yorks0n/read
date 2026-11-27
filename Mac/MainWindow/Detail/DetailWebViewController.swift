@@ -7,6 +7,7 @@
 //
 
 import AppKit
+import SwiftUI
 @preconcurrency import WebKit
 import os
 import RSCore
@@ -17,6 +18,8 @@ import Images
 	func mouseDidEnter(_: DetailWebViewController, link: String)
 	func mouseDidExit(_: DetailWebViewController)
 	func detailWebViewController(_: DetailWebViewController, didScrollTo y: CGFloat, progress: CGFloat)
+	func detailWebViewController(_: DetailWebViewController, translationStateDidChange mode: ArticleTranslationMode, progress: TranslationProgressState)
+	func detailWebViewController(_: DetailWebViewController, didEmitTranslationToast message: String, isError: Bool)
 }
 
 final class DetailWebViewController: NSViewController {
@@ -25,6 +28,9 @@ final class DetailWebViewController: NSViewController {
 
 	weak var delegate: DetailWebViewControllerDelegate?
 	var webView: DetailWebView!
+	let translationController = ArticleTranslationController()
+	private var translationHostView: NSView?
+
 	var state: DetailState = .noSelection {
 		didSet {
 			if state != oldValue {
@@ -39,6 +45,7 @@ final class DetailWebViewController: NSViewController {
 				if isSameArticleReaderToggle {
 					pendingCrossfadeOnFinish = true
 				}
+				translationController.bind(webView: webView, article: article)
 				reloadHTML()
 			}
 		}
@@ -116,6 +123,25 @@ final class DetailWebViewController: NSViewController {
 
 		webView = createWebView()
 		view.addSubview(webView)
+
+		let hostView = NSHostingView(rootView: AppleTranslationHostView(bridge: translationController.appleBridge))
+		hostView.frame = NSRect(x: 0, y: 0, width: 1, height: 1)
+		hostView.alphaValue = 0
+		view.addSubview(hostView)
+		translationHostView = hostView
+
+		translationController.onStateDidChange = { [weak self] mode, progress in
+			guard let self else {
+				return
+			}
+			self.delegate?.detailWebViewController(self, translationStateDidChange: mode, progress: progress)
+		}
+		translationController.onToastMessage = { [weak self] message, isError in
+			guard let self else {
+				return
+			}
+			self.delegate?.detailWebViewController(self, didEmitTranslationToast: message, isError: isError)
+		}
 
 		// Hide the web view until the first reload (navigation) is committed (plus some delay) to avoid the white flash that happens on initial display in dark mode.
 		// See bug #901.
@@ -269,6 +295,8 @@ extension DetailWebViewController: WKScriptMessageHandler {
 			delegate?.mouseDidEnter(self, link: link)
 		} else if message.name == MessageName.mouseDidExit {
 			delegate?.mouseDidExit(self)
+		} else if message.name == ArticleTranslationController.visibleBlocksMessageName {
+			translationController.handleVisibleBlocksMessage(message.body)
 		}
 	}
 }
@@ -341,6 +369,8 @@ extension DetailWebViewController: WKNavigationDelegate, WKUIDelegate {
 
 		removeOldWebViews()
 		applyLiveRillinkTypography()
+		translationController.updateWebView(webView)
+		translationController.handlePageDidFinishLoading()
 
 		if let pendingScrollRestorationY {
 			webView.evaluateJavaScript("window.scrollTo(0, \(pendingScrollRestorationY));")
@@ -357,6 +387,7 @@ extension DetailWebViewController: WKNavigationDelegate, WKUIDelegate {
 		let newWebView = createWebView()
 		view.addSubview(newWebView, positioned: .below, relativeTo: self.webView)
 		self.webView = newWebView
+		translationController.updateWebView(newWebView)
 		reloadHTML()
 	}
 
@@ -407,6 +438,7 @@ private extension DetailWebViewController {
 		configuration.userContentController.add(self, name: MessageName.windowDidScroll)
 		configuration.userContentController.add(self, name: MessageName.mouseDidEnter)
 		configuration.userContentController.add(self, name: MessageName.mouseDidExit)
+		configuration.userContentController.add(self, contentWorld: .defaultClient, name: ArticleTranslationController.visibleBlocksMessageName)
 
 		let webView = DetailWebView(frame: view.bounds, configuration: configuration)
 		webView.uiDelegate = self
@@ -516,6 +548,7 @@ private extension DetailWebViewController {
 			let newWebView = createWebView()
 			view.addSubview(newWebView, positioned: .below, relativeTo: webView)
 			webView = newWebView
+			translationController.updateWebView(newWebView)
 		}
 
 		WebViewConfiguration.addContentBlockingRules(to: webView)

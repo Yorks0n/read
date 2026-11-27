@@ -158,6 +158,15 @@ struct SettingsView: View {
 					NavigationLink(value: SettingsDestination.articles) {
 						Label(NSLocalizedString("Article Themes & JavaScript", comment: "Article themes"), systemImage: "doc.richtext")
 					}
+
+					NavigationLink(value: SettingsDestination.translation) {
+						LabeledContent {
+							Text(model.translationProviderShortName)
+								.foregroundStyle(.secondary)
+						} label: {
+							Label(NSLocalizedString("Translation", comment: "Translation settings row"), systemImage: "translate")
+						}
+					}
 				}
 
 				// 4. ACCOUNTS & NEWSLETTER
@@ -359,6 +368,8 @@ private extension SettingsView {
 				}
 				try ArticleThemeImporter.importTheme(controller: controller, url: url)
 			})
+		case .translation:
+			TranslationSettingsView()
 		case .errorLog:
 			ErrorLogView()
 		case .activityLog:
@@ -469,6 +480,7 @@ private extension SettingsView {
 	private(set) var activeAccounts = [Account]()
 	private(set) var showCloudKitStats = false
 	private(set) var isNewsletterConfigured = false
+	private(set) var translationProviderShortName = TranslationSettingsStore.shared.config.providerKind.shortName
 
 	init() {
 		update()
@@ -478,7 +490,8 @@ private extension SettingsView {
 			.UserDidDeleteAccount,
 			.DisplayNameDidChange,
 			.AccountStateDidChange,
-			.newsletterConfigurationDidSync
+			.newsletterConfigurationDidSync,
+			.translationSettingsDidChange
 		]
 		for name in names {
 			center.addObserver(self, selector: #selector(handleUpdate), name: name, object: nil)
@@ -494,6 +507,7 @@ private extension SettingsView {
 		activeAccounts = AccountManager.shared.sortedActiveAccounts
 		showCloudKitStats = AccountManager.shared.hasiCloudAccount
 		isNewsletterConfigured = SmartFeedsController.shared.shouldShowNewsletterFeed
+		translationProviderShortName = TranslationSettingsStore.shared.config.providerKind.shortName
 	}
 }
 
@@ -503,6 +517,7 @@ private enum SettingsDestination: Hashable {
 	case newslettersIMAP
 	case storageAndCache
 	case articles
+	case translation
 	case errorLog
 	case activityLog
 	case accountStats

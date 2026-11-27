@@ -169,6 +169,71 @@ struct ArchivedArticleMetadata: Codable, Sendable {
 		return try? String(contentsOf: htmlURL, encoding: .utf8)
 	}
 
+	// MARK: - Permanent Offline Translations (L3 Archive Mirror)
+
+	func saveArchivedTranslation(_ record: ArticleTranslationRecord, accountID: String) {
+		let fileURL = archivedTranslationFileURL(
+			accountID: accountID,
+			articleID: record.articleID,
+			targetLanguageCode: record.targetLanguageCode
+		)
+		Task.detached(priority: .utility) {
+			let dir = fileURL.deletingLastPathComponent()
+			try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+			let encoder = JSONEncoder()
+			encoder.dateEncodingStrategy = .iso8601
+			guard let data = try? encoder.encode(record) else {
+				return
+			}
+			try? data.write(to: fileURL, options: .atomic)
+			await self.refreshDiskStats()
+		}
+	}
+
+	func archivedTranslationRecord(
+		accountID: String,
+		articleID: String,
+		targetLanguageCode: String,
+		expectedContentHash: String
+	) async -> ArticleTranslationRecord? {
+		let fileURL = archivedTranslationFileURL(
+			accountID: accountID,
+			articleID: articleID,
+			targetLanguageCode: targetLanguageCode
+		)
+		return await Task.detached(priority: .userInitiated) {
+			guard let data = try? Data(contentsOf: fileURL) else {
+				return nil
+			}
+			let decoder = JSONDecoder()
+			decoder.dateDecodingStrategy = .iso8601
+			guard let decoded = try? decoder.decode(ArticleTranslationRecord.self, from: data),
+				  decoded.contentHash == expectedContentHash else {
+				return nil
+			}
+			return decoded
+		}.value
+	}
+
+	func removeArchivedTranslation(accountID: String, articleID: String, targetLanguageCode: String) {
+		let fileURL = archivedTranslationFileURL(
+			accountID: accountID,
+			articleID: articleID,
+			targetLanguageCode: targetLanguageCode
+		)
+		Task.detached(priority: .utility) {
+			try? FileManager.default.removeItem(at: fileURL)
+			await self.refreshDiskStats()
+		}
+	}
+
+	private func archivedTranslationFileURL(accountID: String, articleID: String, targetLanguageCode: String) -> URL {
+		let safeLang = sanitizePathComponent(targetLanguageCode)
+		return articleDirectoryURL(accountID: accountID, articleID: articleID)
+			.appendingPathComponent("translations", isDirectory: true)
+			.appendingPathComponent("\(safeLang).json")
+	}
+
 	func refreshDiskStats() async {
 		let root = baseDirectoryURL
 		let result: (Int64, Int, [String: Date]) = await Task.detached(priority: .utility) {
