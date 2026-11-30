@@ -53,6 +53,9 @@ import Images
 	init(delegate: SmartFeedDelegate) {
 		self.delegate = delegate
 		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidChange(_:)), name: .UnreadCountDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleStatusesDidChange(_:)), name: .StatusesDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleArticlesDidChange(_:)), name: .AccountDidDownloadArticles, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleArticlesDidChange(_:)), name: .AccountDidDeleteArticles, object: nil)
 		// Refetch on activation and on day change to prevent staleness.
 		// <https://github.com/Ranchero-Software/NetNewsWire/issues/3936>
 		NotificationCenter.default.addObserver(self, selector: #selector(handleAppDidBecomeActive(_:)), name: .appDidBecomeActive, object: nil)
@@ -64,6 +67,14 @@ import Images
 		if note.object is AppDelegate {
 			queueFetchUnreadCounts()
 		}
+	}
+
+	@objc func handleStatusesDidChange(_ note: Notification) {
+		queueFetchUnreadCounts()
+	}
+
+	@objc func handleArticlesDidChange(_ note: Notification) {
+		queueFetchUnreadCounts()
 	}
 
 	@objc func handleAppDidBecomeActive(_ note: Notification) {

@@ -98,6 +98,9 @@ public enum TrashRetentionPeriod: Int, CaseIterable, Identifiable, Codable, Send
 				continue
 			}
 			try await account.moveSyntheticArticlesToTrash(group)
+			for article in group where article.status.starred {
+				ArchiveStorage.shared.removeArchivedContent(accountID: article.accountID, articleID: article.articleID)
+			}
 		}
 	}
 
@@ -146,6 +149,9 @@ public enum TrashRetentionPeriod: Int, CaseIterable, Identifiable, Codable, Send
 				continue
 			}
 			try await account.deleteSyntheticArticles(articleIDs: Set(group.map(\.articleID)))
+			for article in group where article.status.starred {
+				ArchiveStorage.shared.removeArchivedContent(accountID: article.accountID, articleID: article.articleID)
+			}
 		}
 	}
 

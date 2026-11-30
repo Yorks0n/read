@@ -108,7 +108,8 @@ final class ShareAddFeedViewController: UITableViewController, ShareFolderPicker
 		let name = (trimmedName?.isEmpty ?? true) ? nil : trimmedName
 
 		if isReadLaterMode {
-			let preferredAccount = extensionContainers?.accounts.first(where: { $0.name == "iCloud" })
+			let preferredAccount = extensionContainers?.accounts.first(where: { $0.type == .cloudKit })
+				?? extensionContainers?.accounts.first(where: { $0.name == "iCloud" })
 				?? extensionContainers?.accounts.first
 			guard let containerID = preferredAccount?.containerID ?? selectedContainer?.containerID else {
 				extensionContext?.completeRequest(returningItems: [], completionHandler: nil)

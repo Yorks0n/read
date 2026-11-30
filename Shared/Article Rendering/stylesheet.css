@@ -527,6 +527,12 @@ a.footnote:hover,
 @supports (-webkit-touch-callout: none) {
 
 	body {
+		box-sizing: border-box;
+		width: 100%;
+		/* Decouple iOS/iPadOS column width from 1em (--rillink-size) so Text Size never shifts
+		   margins on iPad, while Margins (16-36px) visibly adjusts both padding (iPhone) and
+		   centered column width (iPad: 860px outer at 16px down to 560px at 36px). */
+		max-width: calc(860px - (var(--rillink-padding, 22px) - 16px) * 15);
 		margin-top: 12px;
 		margin-bottom: 56px;
 		padding-left: var(--rillink-padding, 22px);
@@ -561,7 +567,7 @@ a.footnote:hover,
 	}
 
 	html.rillink-typography-live body {
-		transition: padding-left 180ms ease, padding-right 180ms ease;
+		transition: padding-left 180ms ease, padding-right 180ms ease, max-width 180ms ease;
 	}
 
 	html.rillink-typography-live .articleBody {

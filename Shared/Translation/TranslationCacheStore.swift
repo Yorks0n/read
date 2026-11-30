@@ -206,17 +206,31 @@ struct TranslationCacheStats: Equatable, Sendable {
 		guard let statusKey = notification.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key,
 			  statusKey == .starred,
 			  let flag = notification.userInfo?[Account.UserInfoKey.statusFlag] as? Bool,
-			  flag == true,
-			  let articles = notification.userInfo?[Account.UserInfoKey.articles] as? Set<Article> else {
+			  flag == true else {
 			return
 		}
 
 		// When an already-translated article gets Archived, mirror its translation into permanent L3 ArchiveStorage.
-		for article in articles {
-			let articleKey = "\(article.accountID)|\(article.articleID)"
+		if let articles = notification.userInfo?[Account.UserInfoKey.articles] as? Set<Article>, !articles.isEmpty {
+			for article in articles {
+				let articleKey = "\(article.accountID)|\(article.articleID)"
+				if let localKey = latestKeyByArticleKey[articleKey],
+				   let record = memoryCache[localKey] {
+					ArchiveStorage.shared.saveArchivedTranslation(record, accountID: article.accountID)
+				}
+			}
+			return
+		}
+
+		guard let account = notification.object as? Account,
+			  let articleIDs = notification.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String> else {
+			return
+		}
+		for articleID in articleIDs {
+			let articleKey = "\(account.accountID)|\(articleID)"
 			if let localKey = latestKeyByArticleKey[articleKey],
 			   let record = memoryCache[localKey] {
-				ArchiveStorage.shared.saveArchivedTranslation(record, accountID: article.accountID)
+				ArchiveStorage.shared.saveArchivedTranslation(record, accountID: account.accountID)
 			}
 		}
 	}

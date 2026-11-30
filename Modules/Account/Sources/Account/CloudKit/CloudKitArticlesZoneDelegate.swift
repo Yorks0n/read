@@ -103,6 +103,9 @@ private extension CloudKitArticlesZoneDelegate {
 		await self.account?.markAsStarredAsync(articleIDs: updateableStarredArticleIDs)
 
 		for (feedID, parsedItems) in feedIDsAndItems {
+			if SyntheticFeedIdentifier.isSyntheticFeedID(feedID) {
+				await self.account?.ensureLocalSyntheticFeedIfNeeded(feedURL: feedID)
+			}
 			guard let articleChanges = await self.account?.updateAsync(feedID: feedID, parsedItems: parsedItems, deleteOlder: false) else {
 				continue
 			}

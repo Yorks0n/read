@@ -107,6 +107,19 @@ function stripStyles() {
 			? ["max-width", "max-height", "position"]
 			: ["max-width", "max-height", "position", "aspect-ratio"]);
 
+		// Let reader typography controls (Text Size, Line Height, Typeface) apply to
+		// article prose instead of being locked by inline styles (e.g. WeChat / newsletters / saved pages).
+		if (element.closest && element.closest(".articleBody, .article-body")
+			&& !element.closest("pre, code, kbd, samp, svg, math, .newsfoot-footnote-popover")) {
+			const tag = element.tagName;
+			const preserveInlineTypography = tag === "PRE" || tag === "CODE" || tag === "KBD" || tag === "SAMP"
+				|| tag === "SUB" || tag === "SUP" || tag === "SMALL" || tag === "FIGCAPTION"
+				|| tag === "SVG" || tag === "MATH";
+			if (!preserveInlineTypography) {
+				stripStylesFromElement(element, ["font-size", "line-height", "font-family"]);
+			}
+		}
+
 		// Un-hide WeChat / JS-revealed content containers.
 		if (element.style.visibility === "hidden") {
 			element.style.removeProperty("visibility");

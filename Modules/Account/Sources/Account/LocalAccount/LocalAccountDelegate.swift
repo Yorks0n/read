@@ -182,7 +182,7 @@ import Secrets
 
 extension LocalAccountDelegate: LocalAccountRefresherDelegate {
 
-	func localAccountRefresher(_ refresher: LocalAccountRefresher, articleChanges: ArticleChanges) {
+	func localAccountRefresher(_ refresher: LocalAccountRefresher, articleChanges: ArticleChanges) async {
 	}
 }
 

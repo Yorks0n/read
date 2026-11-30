@@ -17,7 +17,7 @@ import ActivityLog
 import os
 
 @MainActor protocol LocalAccountRefresherDelegate {
-	func localAccountRefresher(_ refresher: LocalAccountRefresher, articleChanges: ArticleChanges)
+	func localAccountRefresher(_ refresher: LocalAccountRefresher, articleChanges: ArticleChanges) async
 }
 
 @MainActor final class LocalAccountRefresher: ProgressInfoReporter {
@@ -354,7 +354,7 @@ import os
 				ActivityLog.shared.didComplete(activityOwner, kind: activityKind, message: dataSizeMessage)
 			}
 
-			self.delegate?.localAccountRefresher(self, articleChanges: articleChanges)
+			await self.delegate?.localAccountRefresher(self, articleChanges: articleChanges)
 		}
 	}
 
@@ -410,11 +410,6 @@ import os
 
 		downloadSessionIsComplete = true
 		completeRefreshActivityIfReady()
-
-		Task { @MainActor in
-			completion?()
-			completion = nil
-		}
 	}
 }
 
@@ -426,12 +421,16 @@ import os
 		guard downloadSessionIsComplete && outstandingParseTasks == 0 else {
 			return
 		}
-		guard let refreshActivityID else {
-			return
+		if let refreshActivityID {
+			ActivityLog.shared.didComplete(id: refreshActivityID, message: refreshStatsMessage)
+			self.refreshActivityID = nil
 		}
-
-		ActivityLog.shared.didComplete(id: refreshActivityID, message: refreshStatsMessage)
-		self.refreshActivityID = nil
+		if let completion = self.completion {
+			self.completion = nil
+			Task { @MainActor in
+				completion()
+			}
+		}
 	}
 
 	/// Clean up any leftover per-feed activities at the end of a refresh.

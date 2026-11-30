@@ -42,14 +42,15 @@ struct CloudKitArticleStatusUpdate {
 			return .delete
 		}
 
+		if let article, article.isSyntheticContent {
+			return .all
+		}
+
 		if statuses.count == 1, statuses.first!.key == .new {
 			return .new
 		}
 
 		if let article {
-			if article.isSyntheticContent {
-				return .all
-			}
 			if article.status.starred {
 				return .all
 			}

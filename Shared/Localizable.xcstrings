@@ -534,7 +534,7 @@
     "Articles" : {
       "comment" : "Articles\nSearch section articles"
     },
-    "Articles always open in Original mode by default. On macOS, click the Translate button for your Default Mode or long-press / right-click to pick any mode." : {
+    "Articles always open in Original mode by default. Tap or click Translate for your Default Mode, or long-press (right-click on macOS) for all modes." : {
       "comment" : "Translation general footer"
     },
     "Ascending" : {

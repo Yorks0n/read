@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import CloudKit
 import XCTest
 import Articles
 import SyncDatabase
@@ -171,7 +172,152 @@ final class SyntheticFeedTests: XCTestCase {
 		XCTAssertEqual(deleteUpdate?.record, .delete)
 	}
 
+	func testCloudKitStatusUpdateAlwaysUploadsFullSyntheticRecordForNewAndUpdated() {
+		let unreadStatus = ArticleStatus(articleID: "a3", read: false, starred: false, dateArrived: Date())
+		let inboxArticle = Article(
+			accountID: "acc",
+			articleID: "a3",
+			feedID: SyntheticFeedIdentifier.defaultReadLaterFeedURL,
+			uniqueID: "https://example.com/inbox-item",
+			title: "Inbox Item",
+			contentHTML: "<p>Full body</p>",
+			contentText: nil,
+			markdown: nil,
+			url: "https://example.com/inbox-item",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			thumbnailURL: nil,
+			datePublished: Date(),
+			dateModified: nil,
+			authors: nil,
+			attachments: nil,
+			status: unreadStatus
+		)
+
+		let newUpdate = CloudKitArticleStatusUpdate(
+			articleID: "a3",
+			statuses: [SyncStatus(articleID: "a3", key: .new, flag: true)],
+			article: inboxArticle,
+			syncArticleContentForUnreadArticles: { false }
+		)
+		XCTAssertEqual(newUpdate?.record, .all)
+
+		let updatedUpdate = CloudKitArticleStatusUpdate(
+			articleID: "a3",
+			statuses: [SyncStatus(articleID: "a3", key: .new, flag: false)],
+			article: inboxArticle,
+			syncArticleContentForUnreadArticles: { false }
+		)
+		XCTAssertEqual(updatedUpdate?.record, .all)
+
+		let archivedInboxStatus = ArticleStatus(articleID: "a3", read: true, starred: true, dateArrived: Date())
+		let archivedInboxArticle = Article(
+			accountID: "acc",
+			articleID: "a3",
+			feedID: SyntheticFeedIdentifier.defaultReadLaterFeedURL,
+			uniqueID: "https://example.com/inbox-item",
+			title: "Inbox Item",
+			contentHTML: "<p>Full body</p>",
+			contentText: nil,
+			markdown: nil,
+			url: "https://example.com/inbox-item",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			thumbnailURL: nil,
+			datePublished: Date(),
+			dateModified: nil,
+			authors: nil,
+			attachments: nil,
+			status: archivedInboxStatus
+		)
+		let archivedUpdate = CloudKitArticleStatusUpdate(
+			articleID: "a3",
+			statuses: [SyncStatus(articleID: "a3", key: .starred, flag: true)],
+			article: archivedInboxArticle,
+			syncArticleContentForUnreadArticles: { false }
+		)
+		XCTAssertEqual(archivedUpdate?.record, .all)
+		XCTAssertTrue(archivedUpdate?.isStarred == true)
+	}
+
 	func testCloudKitAccountTypeIsNotDeveloperRestricted() {
 		XCTAssertFalse(AccountType.cloudKit.isDeveloperRestricted)
+	}
+
+	@MainActor
+	func testCloudKitInlineArticleRecordDoesNotPolluteChangedKeysWithOptionalFields() {
+		let zoneID = CKRecordZone.ID(zoneName: "Articles", ownerName: CKCurrentUserDefaultName)
+		let recordID = CKRecord.ID(recordName: "a|inbox-1", zoneID: zoneID)
+		let record = CKRecord(recordType: CloudKitArticlesZone.CloudKitArticle.recordType, recordID: recordID)
+		record[CloudKitArticlesZone.CloudKitArticle.Fields.feedURL] = SyntheticFeedIdentifier.defaultReadLaterFeedURL
+		record[CloudKitArticlesZone.CloudKitArticle.Fields.uniqueID] = "https://example.com/post"
+		record[CloudKitArticlesZone.CloudKitArticle.Fields.title] = "Example Post"
+
+		let html = "<article><h1>Example Post</h1><p>Hello world from iOS Share Sheet.</p></article>"
+		let text = "Example Post\nHello world from iOS Share Sheet."
+		let payload = CloudKitArticlesZone.PendingArticleRecord(
+			record: record,
+			contentHTML: html,
+			contentText: text
+		)
+
+		let tempFiles = CloudKitArticlesZone.compressArticlePayloads([payload])
+		defer { CloudKitArticlesZone.removeTempAssetFiles(tempFiles) }
+
+		XCTAssertTrue(tempFiles.isEmpty)
+		let changedKeys = Set(record.changedKeys())
+		XCTAssertTrue(changedKeys.contains(CloudKitArticlesZone.CloudKitArticle.Fields.contentHTMLData))
+		XCTAssertTrue(changedKeys.contains(CloudKitArticlesZone.CloudKitArticle.Fields.contentTextData))
+		XCTAssertFalse(changedKeys.contains(CloudKitArticlesZone.CloudKitArticle.Fields.contentHTMLAsset))
+		XCTAssertFalse(changedKeys.contains(CloudKitArticlesZone.CloudKitArticle.Fields.contentHTML))
+		XCTAssertFalse(changedKeys.contains(CloudKitArticlesZone.CloudKitArticle.Fields.contentText))
+
+		let parsed = makeParsedItem(record)
+		XCTAssertEqual(parsed?.feedURL, SyntheticFeedIdentifier.defaultReadLaterFeedURL)
+		XCTAssertEqual(parsed?.uniqueID, "https://example.com/post")
+		XCTAssertEqual(parsed?.title, "Example Post")
+		XCTAssertEqual(parsed?.contentHTML, html)
+		XCTAssertEqual(parsed?.contentText, text)
+	}
+
+	@MainActor
+	func testCloudKitInlineRecordDropsRedundantContentTextWhenOverCombinedBudget() {
+		let zoneID = CKRecordZone.ID(zoneName: "Articles", ownerName: CKCurrentUserDefaultName)
+		let recordID = CKRecord.ID(recordName: "a|inbox-big", zoneID: zoneID)
+		let record = CKRecord(recordType: CloudKitArticlesZone.CloudKitArticle.recordType, recordID: recordID)
+		record[CloudKitArticlesZone.CloudKitArticle.Fields.feedURL] = SyntheticFeedIdentifier.defaultReadLaterFeedURL
+		record[CloudKitArticlesZone.CloudKitArticle.Fields.uniqueID] = "https://example.com/big"
+
+		// Generate incompressible pseudo-random ASCII strings so compressed HTML + compressed text > 850 KB
+		// while compressed HTML alone stays under 700 KB.
+		func makeRandomASCII(count: Int, seed: UInt64) -> String {
+			var state = seed
+			let alphabet = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")
+			var chars = [Character]()
+			chars.reserveCapacity(count)
+			for _ in 0..<count {
+				state = state &* 6364136223846793005 &+ 1442695040888963407
+				chars.append(alphabet[Int((state >> 33) % UInt64(alphabet.count))])
+			}
+			return String(chars)
+		}
+
+		let html = "<p>" + makeRandomASCII(count: 750_000, seed: 1) + "</p>"
+		let text = makeRandomASCII(count: 500_000, seed: 2)
+		let payload = CloudKitArticlesZone.PendingArticleRecord(
+			record: record,
+			contentHTML: html,
+			contentText: text
+		)
+
+		let tempFiles = CloudKitArticlesZone.compressArticlePayloads([payload])
+		defer { CloudKitArticlesZone.removeTempAssetFiles(tempFiles) }
+
+		XCTAssertTrue(tempFiles.isEmpty)
+		XCTAssertNotNil(record[CloudKitArticlesZone.CloudKitArticle.Fields.contentHTMLData])
+		XCTAssertNil(record[CloudKitArticlesZone.CloudKitArticle.Fields.contentTextData])
+		XCTAssertFalse(Set(record.changedKeys()).contains(CloudKitArticlesZone.CloudKitArticle.Fields.contentHTMLAsset))
 	}
 }

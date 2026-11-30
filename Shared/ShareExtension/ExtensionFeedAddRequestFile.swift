@@ -17,7 +17,7 @@ final class ExtensionFeedAddRequestFile: NSObject, NSFilePresenter, Sendable {
 
 	/// Registered by the main app (`ReadLaterManager.shared.start()`) so Share Extensions
 	/// can compile this file without linking `WebExtractor` or `ReadLaterManager`.
-	@MainActor static var readLaterRequestHandler: ((_ url: URL, _ title: String?, _ htmlSnapshot: String?, _ account: Account) -> Void)?
+	@MainActor static var readLaterRequestHandler: ((_ url: URL, _ title: String?, _ htmlSnapshot: String?, _ account: Account?) -> Void)?
 
 	static private let logger = Logger(subsystem: Logger.nnwSubsystem, category: "ExtensionFeedAddRequestFile")
 
@@ -176,12 +176,13 @@ final class ExtensionFeedAddRequestFile: NSObject, NSFilePresenter, Sendable {
 			break
 		}
 
-		guard let accountID = destinationAccountID, let account = AccountManager.shared.existingAccount(accountID: accountID) else {
+		if request.effectiveKind == .saveReadLater {
+			let requestedAccount = destinationAccountID.flatMap { AccountManager.shared.existingAccount(accountID: $0) }
+			Self.readLaterRequestHandler?(request.feedURL, request.name, request.htmlSnapshot, requestedAccount)
 			return
 		}
 
-		if request.effectiveKind == .saveReadLater {
-			Self.readLaterRequestHandler?(request.feedURL, request.name, request.htmlSnapshot, account)
+		guard let accountID = destinationAccountID, let account = AccountManager.shared.existingAccount(accountID: accountID) else {
 			return
 		}
 

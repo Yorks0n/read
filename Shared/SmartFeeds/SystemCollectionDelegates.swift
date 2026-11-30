@@ -31,7 +31,10 @@ import Images
 		for account in AccountManager.shared.activeAccounts {
 			let feedIDs = Set(account.flattenedFeeds().filter(\.isReadLaterFeed).map(\.feedID))
 			if !feedIDs.isEmpty {
-				result.formUnion(account.fetchArticles(.feedIDs(feedIDs)))
+				// Archived (starred) Read Later items move out of Inbox into Archive while keeping
+				// their backing storage and CloudKit record intact.
+				let articles = account.fetchArticles(.feedIDs(feedIDs)).filter { !$0.status.starred }
+				result.formUnion(articles)
 			}
 		}
 		return result
@@ -43,16 +46,18 @@ import Images
 			let feedIDs = Set(account.flattenedFeeds().filter(\.isReadLaterFeed).map(\.feedID))
 			if !feedIDs.isEmpty {
 				let articles = await account.fetchArticlesAsync(.feedIDs(feedIDs))
-				result.formUnion(articles)
+				result.formUnion(articles.filter { !$0.status.starred })
 			}
 		}
 		return result
 	}
 
 	func fetchUnreadCount(account: Account) async -> Int {
-		account.flattenedFeeds()
-			.filter(\.isReadLaterFeed)
-			.reduce(0) { $0 + account.unreadCount(for: $1) }
+		let feedIDs = Set(account.flattenedFeeds().filter(\.isReadLaterFeed).map(\.feedID))
+		guard !feedIDs.isEmpty else {
+			return 0
+		}
+		return await account.fetchUnstarredUnreadCountAsync(feedIDs: feedIDs)
 	}
 }
 

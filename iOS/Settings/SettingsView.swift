@@ -210,12 +210,7 @@ struct SettingsView: View {
 				// 6. STORAGE & RETENTION
 				Section(NSLocalizedString("Storage & Retention", comment: "Settings section: Storage")) {
 					NavigationLink(value: SettingsDestination.storageAndCache) {
-						LabeledContent {
-							Text(ArchiveStorage.shared.formattedDiskUsage)
-								.foregroundStyle(.secondary)
-						} label: {
-							Label(NSLocalizedString("Storage, Archive & Trash", comment: "Storage settings"), systemImage: "internaldrive")
-						}
+						Label(NSLocalizedString("Storage, Archive & Trash", comment: "Storage settings"), systemImage: "internaldrive")
 					}
 				}
 

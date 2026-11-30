@@ -409,10 +409,17 @@ import Images
 		let js = """
 		if (typeof applyRillinkTypography === 'function') {
 			applyRillinkTypography('\(fontStack)', \(size), \(lineHeight), \(padding), \(animated ? "true" : "false"));
+		} else if (document.documentElement) {
+			document.documentElement.style.setProperty('--rillink-font', '\(fontStack)');
+			document.documentElement.style.setProperty('--rillink-size', '\(size)px');
+			document.documentElement.style.setProperty('--rillink-lh', '\(lineHeight)');
+			document.documentElement.style.setProperty('--rillink-padding', '\(padding)px');
 		}
-		document.documentElement.style.setProperty('--accent-color', '\(accentHex)');
-		document.documentElement.style.setProperty('--primary-accent-color', '\(accentHex)');
-		document.documentElement.style.setProperty('--secondary-accent-color', '\(accentHex)');
+		if (document.documentElement) {
+			document.documentElement.style.setProperty('--accent-color', '\(accentHex)');
+			document.documentElement.style.setProperty('--primary-accent-color', '\(accentHex)');
+			document.documentElement.style.setProperty('--secondary-accent-color', '\(accentHex)');
+		}
 		"""
 		webView.evaluateJavaScript(js)
 	}
@@ -521,6 +528,32 @@ import Images
 			--accent-color: \(accent);
 			--primary-accent-color: \(accent);
 			--secondary-accent-color: \(accent);
+		}
+		body {
+			box-sizing: border-box !important;
+			width: 100% !important;
+			max-width: calc(860px - (var(--rillink-padding, 22px) - 16px) * 15) !important;
+			margin-left: auto !important;
+			margin-right: auto !important;
+			padding-left: var(--rillink-padding, 22px) !important;
+			padding-right: var(--rillink-padding, 22px) !important;
+			font-family: var(--rillink-font) !important;
+			font-size: var(--rillink-size) !important;
+			line-height: var(--rillink-lh) !important;
+			-webkit-text-size-adjust: none !important;
+		}
+		.articleBody,
+		.article-body {
+			font-family: var(--rillink-font) !important;
+			font-size: var(--rillink-size) !important;
+			line-height: var(--rillink-lh) !important;
+		}
+		html.rillink-typography-live body {
+			transition: padding-left 180ms ease, padding-right 180ms ease, max-width 180ms ease;
+		}
+		html.rillink-typography-live .articleBody,
+		html.rillink-typography-live .article-body {
+			transition: font-size 140ms ease, line-height 140ms ease;
 		}\n
 		"""
 	}
@@ -590,6 +623,7 @@ extension RillinkReaderViewController: WKNavigationDelegate, WKUIDelegate, WKScr
 
 	func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
 		preferences.allowsContentJavaScript = WebViewConfiguration.allowsContentJavaScript(for: currentArticle)
+		preferences.preferredContentMode = .mobile
 
 		guard navigationAction.navigationType == .linkActivated,
 			  let url = navigationAction.request.url else {

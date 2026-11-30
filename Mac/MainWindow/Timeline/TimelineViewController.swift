@@ -934,6 +934,46 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		}
 		updateVisibleCellsInPlace(for: articleIDs)
 		updateUnreadCount()
+
+		let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key
+		let statusFlag = note.userInfo?[Account.UserInfoKey.statusFlag] as? Bool
+		guard statusKey == .starred || statusKey == nil else {
+			return
+		}
+
+		if representsThisObjectOnly(SmartFeedsController.shared.inboxFeed) {
+			let displayedIDs = Set(articles.map(\.articleID))
+			let affectedDisplayed = displayedIDs.intersection(articleIDs)
+			if !affectedDisplayed.isEmpty && (statusFlag == true || statusFlag == nil) {
+				let selectedIDs = Set(selectedArticles.map(\.articleID))
+				if !selectedIDs.isDisjoint(with: affectedDisplayed), let primaryRow = tableView.selectedRowIndexes.first {
+					let preferredID = survivingArticleIDBelow(row: primaryRow, excluding: affectedDisplayed)
+						?? survivingArticleIDAbove(row: primaryRow, excluding: affectedDisplayed)
+					fetchAndReplaceAfterDeletionAsync(preferredArticleID: preferredID, fallbackRow: primaryRow)
+				} else {
+					fetchAndReplacePreservingSelectionAsync()
+				}
+			} else if statusFlag == false || statusFlag == nil {
+				fetchAndReplacePreservingSelectionAsync()
+			}
+		} else if representsThisObjectOnly(SmartFeedsController.shared.archiveFeed) {
+			if statusFlag == false {
+				let displayedIDs = Set(articles.map(\.articleID))
+				let removedFromArchive = displayedIDs.intersection(articleIDs)
+				if !removedFromArchive.isEmpty {
+					let selectedIDs = Set(selectedArticles.map(\.articleID))
+					if !selectedIDs.isDisjoint(with: removedFromArchive), let primaryRow = tableView.selectedRowIndexes.first {
+						let preferredID = survivingArticleIDBelow(row: primaryRow, excluding: removedFromArchive)
+							?? survivingArticleIDAbove(row: primaryRow, excluding: removedFromArchive)
+						fetchAndReplaceAfterDeletionAsync(preferredArticleID: preferredID, fallbackRow: primaryRow)
+					} else {
+						fetchAndReplacePreservingSelectionAsync()
+					}
+				}
+			} else {
+				fetchAndReplacePreservingSelectionAsync()
+			}
+		}
 	}
 
 	/// Updates visible cells in place without recreating views so the 300ms read-state color fade plays smoothly.

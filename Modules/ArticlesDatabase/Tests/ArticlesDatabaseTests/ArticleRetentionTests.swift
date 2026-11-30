@@ -84,7 +84,51 @@ import RSParser
 		#expect(remaining.isEmpty)
 	}
 
-	private func makeParsedItem(feedURL: String, uniqueID: String) -> ParsedItem {
+	@Test func syntheticFeedItemsOlderThanSixMonthsStayUnread() async {
+		let database = ArticlesDatabase(databaseFilePath: ":memory:", accountID: "synthetic-age-test", retentionStyle: .feedBased)
+		let rssFeedID = "https://example.com/feed.xml"
+		let readLaterFeedID = SyntheticFeedIdentifier.defaultReadLaterFeedURL
+		let twoYearsAgo = Date().addingTimeInterval(-TimeInterval(730 * 24 * 60 * 60))
+
+		let oldRSSItem = makeParsedItem(feedURL: rssFeedID, uniqueID: "old-rss", datePublished: twoYearsAgo)
+		let oldInboxItem = makeParsedItem(feedURL: readLaterFeedID, uniqueID: "old-inbox", datePublished: twoYearsAgo)
+
+		_ = await database.updateAsync(parsedItems: [oldRSSItem], feedID: rssFeedID, deleteOlder: false)
+		_ = await database.updateAsync(parsedItems: [oldInboxItem], feedID: readLaterFeedID, deleteOlder: false)
+
+		let rssArticles = await database.fetchArticlesAsync(feedID: rssFeedID)
+		let inboxArticles = await database.fetchArticlesAsync(feedID: readLaterFeedID)
+
+		#expect(rssArticles.first?.status.read == true)
+		#expect(inboxArticles.first?.status.read == false)
+	}
+
+	@Test func archivingInboxArticleRemovesItFromUnstarredUnreadCountWhilePreservingStorage() async {
+		let database = ArticlesDatabase(databaseFilePath: ":memory:", accountID: "inbox-archive-test", retentionStyle: .feedBased)
+		let readLaterFeedID = SyntheticFeedIdentifier.defaultReadLaterFeedURL
+
+		let first = makeParsedItem(feedURL: readLaterFeedID, uniqueID: "inbox-1")
+		let second = makeParsedItem(feedURL: readLaterFeedID, uniqueID: "inbox-2")
+
+		_ = await database.updateAsync(parsedItems: [first, second], feedID: readLaterFeedID, deleteOlder: false)
+
+		let initialInboxUnread = await database.fetchUnstarredUnreadCountAsync(feedIDs: [readLaterFeedID])
+		#expect(initialInboxUnread == 2)
+
+		// Archive `first` (mark starred): it stays persisted in Archive (starred) while dropping out of unstarred Inbox counts.
+		_ = await database.markAsync(articleIDs: [first.articleID], statusKey: .starred, flag: true)
+
+		let postArchiveInboxUnread = await database.fetchUnstarredUnreadCountAsync(feedIDs: [readLaterFeedID])
+		#expect(postArchiveInboxUnread == 1)
+
+		let starred = database.fetchStarredArticles(feedIDs: [readLaterFeedID])
+		#expect(Set(starred.map(\.articleID)) == Set([first.articleID]))
+
+		let inboxRemaining = await database.fetchArticlesAsync(feedID: readLaterFeedID).filter { !$0.status.starred }
+		#expect(Set(inboxRemaining.map(\.articleID)) == Set([second.articleID]))
+	}
+
+	private func makeParsedItem(feedURL: String, uniqueID: String, datePublished: Date = Date()) -> ParsedItem {
 		ParsedItem(
 			syncServiceID: nil,
 			uniqueID: uniqueID,
@@ -100,7 +144,7 @@ import RSParser
 			imageURL: nil,
 			thumbnailURL: nil,
 			bannerImageURL: nil,
-			datePublished: Date(),
+			datePublished: datePublished,
 			dateModified: nil,
 			authors: nil,
 			tags: nil,

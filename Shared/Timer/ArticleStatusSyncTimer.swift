@@ -101,6 +101,14 @@ import Account
 		}
 	}
 
+	/// Records that a refresh or status sync was just triggered externally (e.g. foreground resume)
+	/// so `syncOnForegroundIfNeeded()` does not immediately fire a duplicate sync.
+	func noteSyncTriggered() {
+		lastTimedRefresh = Date()
+		lastRunWasIdle = false
+		update()
+	}
+
 	/// Performs a lightweight status sync when returning to the foreground if the cooldown has elapsed.
 	func syncOnForegroundIfNeeded() {
 		guard !shuttingDown else {

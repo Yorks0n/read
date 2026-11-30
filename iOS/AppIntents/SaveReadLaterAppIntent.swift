@@ -30,7 +30,8 @@ struct SaveReadLaterAppIntent: AppIntent {
 		}
 
 		// Prefer iCloud account if present so the saved link syncs to all devices.
-		let targetAccount = extensionContainers.accounts.first(where: { $0.name == "iCloud" })
+		let targetAccount = extensionContainers.accounts.first(where: { $0.type == .cloudKit })
+			?? extensionContainers.accounts.first(where: { $0.name == "iCloud" })
 			?? extensionContainers.accounts.first
 		guard let targetAccount, let containerID = targetAccount.containerID else {
 			throw AddFeedAppIntentError.noContainer

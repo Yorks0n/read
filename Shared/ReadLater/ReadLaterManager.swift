@@ -4,6 +4,9 @@
 //
 
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 import os
 import Account
 import Articles
@@ -51,6 +54,7 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 
 	private let webExtractor = WebArticleExtractor()
 	private let emailService = IMAPNewsletterSyncService()
+	private var isMigratingLocalReadLaterItems = false
 
 	private init() {}
 
@@ -63,23 +67,62 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 			name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
 			object: NSUbiquitousKeyValueStore.default
 		)
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(accountsDidChange(_:)),
+			name: .UserDidAddAccount,
+			object: nil
+		)
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(accountsDidChange(_:)),
+			name: .AccountStateDidChange,
+			object: nil
+		)
 
-		ExtensionFeedAddRequestFile.readLaterRequestHandler = { [weak self] url, title, htmlSnapshot, account in
+		ExtensionFeedAddRequestFile.readLaterRequestHandler = { [weak self] url, title, htmlSnapshot, requestedAccount in
 			guard let self else {
 				return
 			}
+			// Share Extension does not expose an account picker for Read Later; always prefer
+			// `defaultTargetAccount` (active iCloud or user's configured Read Later account)
+			// so stale/inactive local container IDs never trap shared links off-iCloud.
+			let resolvedAccount = self.defaultTargetAccount ?? requestedAccount
+
+			#if os(iOS)
+			var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+			backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "SaveSharedReadLater") {
+				if backgroundTaskID != .invalid {
+					UIApplication.shared.endBackgroundTask(backgroundTaskID)
+					backgroundTaskID = .invalid
+				}
+			}
+			#endif
+
 			Task { @MainActor in
+				defer {
+					#if os(iOS)
+					if backgroundTaskID != .invalid {
+						UIApplication.shared.endBackgroundTask(backgroundTaskID)
+						backgroundTaskID = .invalid
+					}
+					#endif
+				}
 				do {
 					_ = try await self.saveLink(
 						url: url,
 						customTitle: title,
 						htmlSnapshot: htmlSnapshot,
-						account: account
+						account: resolvedAccount
 					)
 				} catch {
 					Self.logger.error("ReadLaterManager: failed saving shared Read Later link: \(error.localizedDescription)")
 				}
 			}
+		}
+
+		Task { @MainActor [weak self] in
+			await self?.migrateLocalReadLaterItemsToiCloudIfNeeded()
 		}
 	}
 
@@ -208,7 +251,8 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 		_ = try await targetAccount.saveSyntheticItems(
 			Set([parsedItem]),
 			toFeedURL: SyntheticFeedIdentifier.defaultReadLaterFeedURL,
-			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later feed name")
+			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later feed name"),
+			forceSyncIfUnchanged: true
 		)
 
 		Self.logger.info("ReadLaterManager: saved link '\(resolvedTitle, privacy: .public)' to account \(targetAccount.nameForDisplay, privacy: .public)")
@@ -289,7 +333,8 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 		_ = try await targetAccount.saveSyntheticItems(
 			Set([parsedItem]),
 			toFeedURL: SyntheticFeedIdentifier.defaultReadLaterFeedURL,
-			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later feed name")
+			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later feed name"),
+			forceSyncIfUnchanged: true
 		)
 
 		let sourceKind = article.isNewsletterArticle ? "newsletter" : "RSS"
@@ -324,6 +369,38 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 			if let kvsRaw = NSUbiquitousKeyValueStore.default.string(forKey: Self.defaultExtractionModeKey) {
 				UserDefaults.standard.set(kvsRaw, forKey: Self.defaultExtractionModeKey)
 			}
+		}
+	}
+
+	@objc private func accountsDidChange(_ notification: Notification) {
+		Task { @MainActor [weak self] in
+			await self?.migrateLocalReadLaterItemsToiCloudIfNeeded()
+		}
+	}
+
+	/// When using Automatic target account selection and iCloud is active, rescues any Inbox (Read Later)
+	/// articles previously saved into the local On My Mac/iPhone account (e.g. before iCloud was enabled
+	/// or via an older Share Extension container list) and moves them into iCloud so they sync across devices.
+	func migrateLocalReadLaterItemsToiCloudIfNeeded() async {
+		guard !isMigratingLocalReadLaterItems,
+			  preferredTargetAccountID == nil,
+			  let iCloudAccount = AccountManager.shared.iCloudAccount,
+			  iCloudAccount.isActive else {
+			return
+		}
+		isMigratingLocalReadLaterItems = true
+		defer {
+			isMigratingLocalReadLaterItems = false
+		}
+
+		let localAccount = AccountManager.shared.defaultAccount
+		do {
+			let migratedCount = try await localAccount.migrateReadLaterArticles(to: iCloudAccount)
+			if migratedCount > 0 {
+				Self.logger.info("ReadLaterManager: migrated \(migratedCount, privacy: .public) local Inbox article(s) to iCloud")
+			}
+		} catch {
+			Self.logger.error("ReadLaterManager: failed migrating local Inbox articles to iCloud: \(error.localizedDescription)")
 		}
 	}
 }

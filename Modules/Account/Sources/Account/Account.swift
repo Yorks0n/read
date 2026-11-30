@@ -904,6 +904,13 @@ public enum FetchType {
 		await database.fetchUnreadCountForStarredArticlesAsync(feedIDs: flattenedFeedsIDs)
 	}
 
+	public func fetchUnstarredUnreadCountAsync(feedIDs: Set<String>) async -> Int {
+		guard !feedIDs.isEmpty else {
+			return 0
+		}
+		return await database.fetchUnstarredUnreadCountAsync(feedIDs: feedIDs)
+	}
+
 	public func fetchCountForStarredArticles() -> Int {
 		database.fetchStarredArticlesCount(feedIDs: flattenedFeedsIDs)
 	}

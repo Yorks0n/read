@@ -307,6 +307,14 @@ public struct ArticleCounts: Sendable {
 		}
 	}
 
+	public func fetchUnstarredUnreadCountAsync(feedIDs: Set<String>) async -> Int {
+		await withCheckedContinuation { continuation in
+			_fetchUnstarredUnreadCount(feedIDs: feedIDs) { unreadCount in
+				continuation.resume(returning: unreadCount)
+			}
+		}
+	}
+
 	public func fetchTodayArticlesCountAsync(feedIDs: Set<String>) async -> Int {
 		await withCheckedContinuation { continuation in
 			articlesTable.fetchArticlesCountSince(feedIDs, todayCutoffDate()) { count in
@@ -491,6 +499,11 @@ private extension ArticlesDatabase {
 	func _fetchStarredAndUnreadCount(feedIDs: Set<String>, completion: @escaping SingleUnreadCountCompletionBlock) {
 		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
 		articlesTable.fetchStarredAndUnreadCount(feedIDs, completion)
+	}
+
+	func _fetchUnstarredUnreadCount(feedIDs: Set<String>, completion: @escaping SingleUnreadCountCompletionBlock) {
+		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
+		articlesTable.fetchUnstarredUnreadCount(feedIDs, completion)
 	}
 
 	func _mark(articleIDs: Set<String>, statusKey: ArticleStatus.Key, flag: Bool, completion: @escaping ArticleIDsCompletionBlock) {

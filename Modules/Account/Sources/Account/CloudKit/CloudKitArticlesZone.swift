@@ -104,6 +104,7 @@ final class CloudKitArticlesZone: CloudKitZone {
 	}
 
 	nonisolated static let maxInlineCompressedHTMLBytes = 700_000
+	nonisolated static let maxInlineCombinedCompressedBytes = 850_000
 
 	struct CloudKitArticleStatus: Sendable {
 		static let recordType = "ArticleStatus"
@@ -149,19 +150,20 @@ final class CloudKitArticlesZone: CloudKitZone {
 			return
 		}
 
-		var records = [CKRecord]()
+		var statusRecords = [CKRecord]()
+		var articlePayloads = [PendingArticleRecord]()
 
 		let syncUnreadContent = syncArticleContentForUnreadArticles()
 		Self.logger.info("CloudKitArticlesZone: saveNewArticles syncUnreadContent: \(syncUnreadContent, privacy: .public)")
 
 		for article in articles {
 			if article.isSyntheticContent || article.status.starred {
-				records.append(makeStatusRecord(article))
-				records.append(makeArticleRecord(article))
+				statusRecords.append(makeStatusRecord(article))
+				articlePayloads.append(makeArticleRecord(article))
 			} else if !article.status.read {
-				records.append(makeStatusRecord(article))
+				statusRecords.append(makeStatusRecord(article))
 				if syncUnreadContent {
-					records.append(makeArticleRecord(article))
+					articlePayloads.append(makeArticleRecord(article))
 				} else {
 					Self.logger.debug("CloudKitArticlesZone: saveNewArticles skipping content for unread article \(article.articleID, privacy: .public)")
 				}
@@ -169,11 +171,12 @@ final class CloudKitArticlesZone: CloudKitZone {
 		}
 
 		let tempFileURLs = await Task.detached(priority: .userInitiated) {
-			self.compressArticleRecords(records)
+			Self.compressArticlePayloads(articlePayloads)
 		}.value
 		defer {
 			Self.removeTempAssetFiles(tempFileURLs)
 		}
+		let records = statusRecords + articlePayloads.map(\.record)
 		try await save(records)
 	}
 
@@ -192,8 +195,9 @@ final class CloudKitArticlesZone: CloudKitZone {
 		}
 
 		var statusRecords = [CKRecord]()
-		var articleRecords = [CKRecord]()
-		var newRecords = [CKRecord]()
+		var articlePayloads = [PendingArticleRecord]()
+		var newStatusRecords = [CKRecord]()
+		var newArticlePayloads = [PendingArticleRecord]()
 		var deleteRecordIDs = [CKRecord.ID]()
 		var contentUploadCount = 0
 
@@ -204,11 +208,11 @@ final class CloudKitArticlesZone: CloudKitZone {
 			switch statusUpdate.record {
 			case .all:
 				statusRecords.append(self.makeStatusRecord(statusUpdate))
-				articleRecords.append(self.makeArticleRecord(statusUpdate.article!))
+				articlePayloads.append(self.makeArticleRecord(statusUpdate.article!))
 			case .new:
-				newRecords.append(self.makeStatusRecord(statusUpdate))
+				newStatusRecords.append(self.makeStatusRecord(statusUpdate))
 				if let article = statusUpdate.article, article.isSyntheticContent || article.status.starred || syncUnreadContent {
-					newRecords.append(self.makeArticleRecord(article))
+					newArticlePayloads.append(self.makeArticleRecord(article))
 					contentUploadCount += 1
 				} else {
 					Self.logger.debug("CloudKitArticlesZone: modifyArticles skipping content for unread article \(statusUpdate.articleID, privacy: .public)")
@@ -223,11 +227,14 @@ final class CloudKitArticlesZone: CloudKitZone {
 		}
 
 		let tempFileURLs = await Task.detached(priority: .userInitiated) {
-			self.compressArticleRecords(articleRecords) + self.compressArticleRecords(newRecords)
+			Self.compressArticlePayloads(articlePayloads) + Self.compressArticlePayloads(newArticlePayloads)
 		}.value
 		defer {
 			Self.removeTempAssetFiles(tempFileURLs)
 		}
+
+		let newRecords = newStatusRecords + newArticlePayloads.map(\.record)
+		let articleRecords = articlePayloads.map(\.record)
 
 		// Statuses go first, and on their own. They're what sync correctness depends on, and
 		// `modify` is atomic, so batching them with content records means one article too big
@@ -241,13 +248,24 @@ final class CloudKitArticlesZone: CloudKitZone {
 			return contentUploadCount
 		}
 
-		// Content is an optimization, so a failure here leaves the statuses sent.
+		// Content is an optimization for regular RSS articles, so a failure leaves the statuses sent.
+		// Synthetic articles (Inbox / Newsletters / Trash) have no remote RSS feed to re-fetch from,
+		// so propagate errors when any synthetic content record fails to upload so it will be retried.
 		if !articleRecords.isEmpty {
 			do {
 				try await modify(recordsToSave: articleRecords, recordIDsToDelete: [])
 				contentUploadCount += articleRecords.count
 			} catch {
 				Self.logger.error("CloudKitArticlesZone: modifyArticles content upload failed: \(error.localizedDescription)")
+				let hasSyntheticContent = articleRecords.contains { record in
+					guard let feedURL = record[CloudKitArticle.Fields.feedURL] as? String else {
+						return false
+					}
+					return SyntheticFeedIdentifier.isSyntheticFeedID(feedURL)
+				}
+				if hasSyntheticContent {
+					throw error
+				}
 			}
 		}
 
@@ -769,18 +787,25 @@ private extension CloudKitArticlesZone {
 
 		return record
 	}
+}
 
-	@MainActor func makeArticleRecord(_ article: Article) -> CKRecord {
+extension CloudKitArticlesZone {
+
+	struct PendingArticleRecord: @unchecked Sendable {
+		let record: CKRecord
+		let contentHTML: String?
+		let contentText: String?
+	}
+
+	@MainActor func makeArticleRecord(_ article: Article) -> PendingArticleRecord {
 		let recordID = CKRecord.ID(recordName: articleID(article.articleID), zoneID: zoneID)
 		let record = CKRecord(recordType: CloudKitArticle.recordType, recordID: recordID)
 
 		let articleStatusRecordID = CKRecord.ID(recordName: statusID(article.articleID), zoneID: zoneID)
 		record[CloudKitArticle.Fields.articleStatus] = CKRecord.Reference(recordID: articleStatusRecordID, action: .deleteSelf)
-		record[CloudKitArticle.Fields.feedURL] = article.feed?.url
+		record[CloudKitArticle.Fields.feedURL] = article.feed?.url ?? article.feedID
 		record[CloudKitArticle.Fields.uniqueID] = article.uniqueID
 		record[CloudKitArticle.Fields.title] = article.title
-		record[CloudKitArticle.Fields.contentHTML] = article.contentHTML
-		record[CloudKitArticle.Fields.contentText] = article.contentText
 		record[CloudKitArticle.Fields.url] = article.rawLink
 		record[CloudKitArticle.Fields.externalURL] = article.rawExternalLink
 		record[CloudKitArticle.Fields.summary] = article.summary
@@ -802,43 +827,56 @@ private extension CloudKitArticlesZone {
 			record[CloudKitArticle.Fields.parsedAuthors] = parsedAuthors
 		}
 
-		return record
+		return PendingArticleRecord(record: record, contentHTML: article.contentHTML, contentText: article.contentText)
 	}
 
 	@discardableResult
-	nonisolated func compressArticleRecords(_ records: [CKRecord]) -> [URL] {
+	nonisolated static func compressArticlePayloads(_ payloads: [PendingArticleRecord]) -> [URL] {
 		var tempURLs = [URL]()
-		for record in records {
-			if record.recordType == CloudKitArticle.recordType {
-				if let contentHTML = record[CloudKitArticle.Fields.contentHTML] as? String {
-					let data = Data(contentHTML.utf8) as NSData
-					if let compressedData = try? data.compressed(using: .lzfse) {
-						let rawCompressed = compressedData as Data
-						if rawCompressed.count > Self.maxInlineCompressedHTMLBytes {
-							let tempURL = FileManager.default.temporaryDirectory
-								.appendingPathComponent("nnw-ck-\(UUID().uuidString).lzfse")
-							if (try? rawCompressed.write(to: tempURL)) != nil {
-								record[CloudKitArticle.Fields.contentHTMLAsset] = CKAsset(fileURL: tempURL)
-								record[CloudKitArticle.Fields.contentHTMLData] = nil
-								record[CloudKitArticle.Fields.contentHTML] = nil
-								tempURLs.append(tempURL)
-							} else {
-								record[CloudKitArticle.Fields.contentHTMLData] = rawCompressed
-								record[CloudKitArticle.Fields.contentHTML] = nil
-							}
+		for payload in payloads {
+			let record = payload.record
+			var inlineBytes = 0
+
+			if let contentHTML = payload.contentHTML {
+				let data = Data(contentHTML.utf8) as NSData
+				if let compressedData = try? data.compressed(using: .lzfse) {
+					let rawCompressed = compressedData as Data
+					if rawCompressed.count > Self.maxInlineCompressedHTMLBytes {
+						let tempURL = FileManager.default.temporaryDirectory
+							.appendingPathComponent("nnw-ck-\(UUID().uuidString).lzfse")
+						if (try? rawCompressed.write(to: tempURL)) != nil {
+							record[CloudKitArticle.Fields.contentHTMLAsset] = CKAsset(fileURL: tempURL)
+							tempURLs.append(tempURL)
 						} else {
 							record[CloudKitArticle.Fields.contentHTMLData] = rawCompressed
-							record[CloudKitArticle.Fields.contentHTMLAsset] = nil
-							record[CloudKitArticle.Fields.contentHTML] = nil
+							inlineBytes += rawCompressed.count
 						}
+					} else {
+						// Never touch `contentHTMLAsset` or `contentHTML` when writing inline `contentHTMLData`:
+						// setting an unset key to `nil` still adds it to `CKRecord.changedKeys()`, which causes
+						// Production CloudKit to reject the record if that optional field isn't in the schema.
+						record[CloudKitArticle.Fields.contentHTMLData] = rawCompressed
+						inlineBytes += rawCompressed.count
 					}
+				} else {
+					record[CloudKitArticle.Fields.contentHTML] = contentHTML
+					inlineBytes += contentHTML.utf8.count
 				}
-				if let contentText = record[CloudKitArticle.Fields.contentText] as? String {
-					let data = Data(contentText.utf8) as NSData
-					if let compressedData = try? data.compressed(using: .lzfse) {
-						record[CloudKitArticle.Fields.contentTextData] = compressedData as Data
-						record[CloudKitArticle.Fields.contentText] = nil
+			}
+
+			if let contentText = payload.contentText {
+				let data = Data(contentText.utf8) as NSData
+				if let compressedData = try? data.compressed(using: .lzfse) {
+					let rawCompressed = compressedData as Data
+					// Keep total inline payload safely below CloudKit's 1 MB record limit.
+					// When `contentHTML` is already stored, `contentText` is redundant if it would push over budget.
+					if inlineBytes == 0 || (inlineBytes + rawCompressed.count) <= Self.maxInlineCombinedCompressedBytes {
+						record[CloudKitArticle.Fields.contentTextData] = rawCompressed
+						inlineBytes += rawCompressed.count
 					}
+				} else if inlineBytes == 0 || (inlineBytes + contentText.utf8.count) <= Self.maxInlineCombinedCompressedBytes {
+					record[CloudKitArticle.Fields.contentText] = contentText
+					inlineBytes += contentText.utf8.count
 				}
 			}
 		}

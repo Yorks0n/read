@@ -232,9 +232,27 @@ private extension CloudKitAcountZoneDelegate {
 	}
 
 	@MainActor func createFeedIfNecessary(url: URL, name: String?, editedName: String?, homePageURL: String?, feedExternalID: String, container: Container) {
-		guard let account = account else { return  }
+		guard let account = account else { return }
 
 		if account.existingFeed(withExternalID: feedExternalID) != nil {
+			return
+		}
+
+		if let existing = account.existingFeed(withURL: url.absoluteString) {
+			existing.externalID = feedExternalID
+			if let name {
+				existing.name = name
+			}
+			if let editedName {
+				existing.editedName = editedName
+			}
+			if let homePageURL {
+				existing.homePageURL = homePageURL
+			}
+			account.structureDidChange()
+			if !container.has(existing) {
+				container.addFeedToTreeAtTopLevel(existing)
+			}
 			return
 		}
 

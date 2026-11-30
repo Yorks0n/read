@@ -82,6 +82,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		appDelegate.prepareAccountsForForeground()
 	}
 
+	func sceneDidBecomeActive(_ scene: UIScene) {
+		appDelegate.resumeIfNecessary()
+		ArticleStatusSyncTimer.shared.fireOldTimer()
+		ArticleStatusSyncTimer.shared.syncOnForegroundIfNeeded()
+	}
+
+	func sceneWillResignActive(_ scene: UIScene) {
+		ArticleStatusSyncTimer.shared.flushPendingStatusesNow()
+	}
+
 	// MARK: - API
 
 	func handle(_ response: UNNotificationResponse) {

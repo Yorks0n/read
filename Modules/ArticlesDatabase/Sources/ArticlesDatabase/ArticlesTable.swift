@@ -227,10 +227,17 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		self.queue.runInTransaction { database in
 
 			let articleIDs = parsedItems.articleIDs()
+			let isSynthetic = SyntheticFeedIdentifier.isSyntheticFeedID(feedID)
 
-			// Split by age: articles older than ~6 months default to read.
-			let cutoffDate = Date(timeIntervalSinceNow: -ArticleStatus.staleIntervalInSeconds)
-			let oldArticleIDs = Set(parsedItems.filter { ($0.datePublished ?? .distantFuture) < cutoffDate }.map { $0.articleID })
+			// Split by age: regular RSS articles older than ~6 months default to read.
+			// Synthetic feeds (Inbox / Newsletters / Trash) keep newly saved items unread regardless of original publish date.
+			let oldArticleIDs: Set<String>
+			if isSynthetic {
+				oldArticleIDs = Set<String>()
+			} else {
+				let cutoffDate = Date(timeIntervalSinceNow: -ArticleStatus.staleIntervalInSeconds)
+				oldArticleIDs = Set(parsedItems.filter { ($0.datePublished ?? .distantFuture) < cutoffDate }.map { $0.articleID })
+			}
 			let recentArticleIDs = articleIDs.subtracting(oldArticleIDs)
 
 			let (recentStatusesDictionary, _) = self.statusesTable.ensureStatusesForArticleIDs(recentArticleIDs, false, database) // 1a
@@ -244,7 +251,6 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				return
 			}
 
-			let isSynthetic = SyntheticFeedIdentifier.isSyntheticFeedID(feedID)
 			let policy = ArticleRetentionPolicy.current
 			let now = Date()
 
@@ -474,6 +480,25 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 	}
 
+	func fetchUnstarredUnreadCount(_ feedIDs: Set<String>, _ completion: @escaping SingleUnreadCountCompletionBlock) {
+		if feedIDs.isEmpty {
+			completion(0)
+			return
+		}
+
+		queue.runInDatabase { database in
+			let placeholders = NSString.rs_SQLValueList(withPlaceholders: UInt(feedIDs.count))
+			let sql = "select count(*) from articles natural join statuses where feedID in \(placeholders) and read=0 and starred=0;"
+			let parameters = Array(feedIDs) as [Any]
+
+			let unreadCount = self.numberWithSQLAndParameters(sql, parameters, in: database)
+
+			DispatchQueue.main.async {
+				completion(unreadCount)
+			}
+		}
+	}
+
 	func fetchArticlesCountSince(_ feedIDs: Set<String>, _ cutoffDate: Date, _ completion: @escaping SingleUnreadCountCompletionBlock) {
 		// Total count (read and unread) since a cutoff date — today's count, for instance.
 		if feedIDs.isEmpty {
@@ -650,12 +675,23 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 		queue.runInDatabase { database in
 			let placeholders = NSString.rs_SQLValueList(withPlaceholders: UInt(feedIDs.count))
-			let sql = "select articleID from articles where feedID not in \(placeholders);"
+			let sql = "select articleID, feedID from articles where feedID not in \(placeholders);"
 			let parameters = Array(feedIDs) as [Any]
 			guard let resultSet = database.executeQuery(sql, withArgumentsIn: parameters) else {
 				return
 			}
-			let articleIDs = resultSet.mapToSet { $0.swiftString(forColumn: DatabaseKey.articleID) }
+			var articleIDs = Set<String>()
+			while resultSet.next() {
+				guard let articleID = resultSet.swiftString(forColumn: DatabaseKey.articleID),
+					  let feedID = resultSet.swiftString(forColumn: DatabaseKey.feedID) else {
+					continue
+				}
+				if SyntheticFeedIdentifier.isSyntheticFeedID(feedID) {
+					continue
+				}
+				articleIDs.insert(articleID)
+			}
+			resultSet.close()
 			if articleIDs.isEmpty {
 				return
 			}

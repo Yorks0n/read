@@ -44,6 +44,7 @@ import Articles
 
 #if os(iOS)
 		configuration.allowsInlineMediaPlayback = true
+		configuration.defaultWebpagePreferences.preferredContentMode = .mobile
 #endif
 
 		return configuration

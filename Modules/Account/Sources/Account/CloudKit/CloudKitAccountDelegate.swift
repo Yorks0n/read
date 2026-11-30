@@ -74,6 +74,8 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 
 	private var lastNoChangeSyncDate: Date?
 	private static let noChangeBackoffInterval: TimeInterval = 30 * 60
+	private static let currentSyntheticReconcileVersion = 1
+	private var isReconcilingSyntheticContent = false
 
 	// Set when CKContainer reports the iCloud account isn’t available — signed out,
 	// restricted, or paused pending Terms and Conditions acceptance. While set, iCloud
@@ -203,16 +205,31 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 		}
 		Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public)")
 
-		if let lastNoChangeSyncDate, Date().timeIntervalSince(lastNoChangeSyncDate) < Self.noChangeBackoffInterval {
+		if let lastNoChangeSyncDate, Date().timeIntervalSince(lastNoChangeSyncDate) < Self.noChangeBackoffInterval, !needsSyntheticReconcile(for: account) {
 			Self.logger.debug("CloudKitAccountDelegate: Skipping sync — no changes on last check, backing off")
 			return false
 		}
 
+		let preparedSyntheticReconcile = await prepareSyntheticReconciliationIfNeeded(for: account)
 		let sendResult = try await sendArticleStatus(account: account, showProgress: false)
-		try await refreshArticleStatus()
+		var accountZoneFailed = false
+		do {
+			if account.externalID == nil || !isZoneSubscribed(accountZone) || !isZoneSubscribed(articlesZone) {
+				try await ensureAccountAndZonesInitialized(for: account)
+			}
+			try await accountZone.fetchChangesInZone()
+		} catch {
+			accountZoneFailed = true
+			Self.logger.error("CloudKitAccountDelegate: syncArticleStatus accountZone fetch error: \(error.localizedDescription)")
+		}
+		let articlesZoneFailed = try await refreshArticleStatusReturningDidFail()
+
+		if preparedSyntheticReconcile && !sendResult.didFail && !accountZoneFailed && !articlesZoneFailed {
+			markSyntheticReconcileCompleted(for: account)
+		}
 
 		let didReceiveChanges = !(articlesZoneHasNoChanges && accountZoneHasNoChanges)
-		let didWork = sendResult.sentCount > 0 || didReceiveChanges
+		let didWork = preparedSyntheticReconcile || sendResult.sentCount > 0 || didReceiveChanges
 
 		// A failed send means statuses are still waiting to go out, so this isn't a quiet
 		// period. Backing off here would also skip receiving for the next half hour.
@@ -251,18 +268,22 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 	}
 
 	func refreshArticleStatus() async throws {
+		_ = try await refreshArticleStatusReturningDidFail()
+	}
+
+	private func refreshArticleStatusReturningDidFail() async throws -> Bool {
 		guard let account else {
-			return
+			return false
 		}
 		Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public)")
-		return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+		return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, Error>) in
 			let op = CloudKitReceiveStatusOperation(articlesZone: articlesZone, accountID: account.accountID, accountDisplayName: account.nameForDisplay)
 			op.completionBlock = { mainThreadOperation in
 				Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public) did complete")
 				if mainThreadOperation.isCanceled {
 					continuation.resume(throwing: CloudKitAccountDelegateError.unknown)
 				} else {
-					continuation.resume(returning: ())
+					continuation.resume(returning: op.didFail)
 				}
 			}
 			mainThreadOperationQueue.add(op)
@@ -755,6 +776,9 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 		articlesZone.resetChangeToken()
 		setZoneSubscribed(false, for: accountZone)
 		setZoneSubscribed(false, for: articlesZone)
+		if let account {
+			UserDefaults.standard.removeObject(forKey: syntheticReconcileVersionKey(for: account))
+		}
 		Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public) did complete")
 	}
 
@@ -826,30 +850,36 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 			throw AccountError.invalidParameter
 		}
 		if let existing = account.existingFeed(withURL: url) {
+			if existing.externalID == nil {
+				await ensureSyntheticFeedSyncedToCloud(existing)
+			}
 			return existing
 		}
 		let feed = account.createFeed(with: name, url: url, feedID: url, homePageURL: nil)
 		feed.editedName = name
 		account.addFeedToTreeAtTopLevel(feed)
 
-		if !iCloudAccountIsUnavailable {
-			do {
-				try await ensureContainerExternalID(for: account, in: account)
-				let externalID = try await accountZone.createFeed(url: url, name: name, editedName: name, homePageURL: nil, container: account)
-				feed.externalID = externalID
-			} catch {
-				Self.logger.error("CloudKitAccountDelegate: createSyntheticFeed cloud save error: \(error.localizedDescription)")
-				account.postSyncError(error, operation: "Creating synthetic feed")
-			}
-		}
+		await ensureSyntheticFeedSyncedToCloud(feed)
 
 		return feed
 	}
 
-	func syncSyntheticArticleChanges(_ articleChanges: ArticleChanges) async {
-		guard let account else {
+	func ensureSyntheticFeedSyncedToCloud(_ feed: Feed) async {
+		guard let account, feed.externalID == nil, !iCloudAccountIsUnavailable else {
 			return
 		}
+		do {
+			try await ensureContainerExternalID(for: account, in: account)
+			let displayName = feed.editedName ?? feed.name ?? feed.url
+			let externalID = try await accountZone.createFeed(url: feed.url, name: displayName, editedName: displayName, homePageURL: nil, container: account)
+			feed.externalID = externalID
+		} catch {
+			Self.logger.error("CloudKitAccountDelegate: ensureSyntheticFeedSyncedToCloud error: \(error.localizedDescription)")
+			account.postSyncError(error, operation: "Creating synthetic feed")
+		}
+	}
+
+	func syncSyntheticArticleChanges(_ articleChanges: ArticleChanges) async {
 		var newAndUpdated = Set<Article>()
 		if let new = articleChanges.new {
 			newAndUpdated.formUnion(new)
@@ -857,23 +887,26 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 		if let updated = articleChanges.updated {
 			newAndUpdated.formUnion(updated)
 		}
-		guard !newAndUpdated.isEmpty else {
+		await syncSyntheticArticleIDs(Set(newAndUpdated.map(\.articleID)))
+	}
+
+	func syncSyntheticArticleIDs(_ articleIDs: Set<String>) async {
+		guard let account, !articleIDs.isEmpty else {
 			return
 		}
 
-		let syncStatuses = Set(newAndUpdated.map { SyncStatus(articleID: $0.articleID, key: .new, flag: true) })
+		let syncStatuses = Set(articleIDs.map { SyncStatus(articleID: $0, key: .new, flag: true) })
 		await syncDatabase.insertStatuses(syncStatuses)
 		lastNoChangeSyncDate = nil
 		NotificationCenter.default.post(name: .AccountDidQueueArticleStatuses, object: account)
 
-		if !iCloudAccountIsUnavailable {
-			Task { @MainActor [weak self] in
-				guard let self else {
-					return
-				}
-				_ = try? await self.sendArticleStatus(account: account, showProgress: false)
-			}
+		guard !iCloudAccountIsUnavailable else {
+			return
 		}
+		if account.externalID == nil {
+			try? await ensureAccountAndZonesInitialized(for: account)
+		}
+		_ = try? await sendArticleStatus(account: account, showProgress: false)
 	}
 
 	func deleteSyntheticArticles(articleIDs: Set<String>) async throws {
@@ -888,14 +921,13 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 		lastNoChangeSyncDate = nil
 		NotificationCenter.default.post(name: .AccountDidQueueArticleStatuses, object: account)
 
-		if !iCloudAccountIsUnavailable {
-			Task { @MainActor [weak self] in
-				guard let self else {
-					return
-				}
-				_ = try? await self.sendArticleStatus(account: account, showProgress: false)
-			}
+		guard !iCloudAccountIsUnavailable else {
+			return
 		}
+		if account.externalID == nil {
+			try? await ensureAccountAndZonesInitialized(for: account)
+		}
+		_ = try? await sendArticleStatus(account: account, showProgress: false)
 	}
 
 	func suspendNetwork() {
@@ -933,6 +965,73 @@ private extension CloudKitAccountDelegate {
 // MARK: - Activity Log helper
 
 private extension CloudKitAccountDelegate {
+
+	private func syntheticReconcileVersionKey(for account: Account) -> String {
+		"cloudkit.syntheticReconcileVersion.\(account.accountID)"
+	}
+
+	private func needsSyntheticReconcile(for account: Account) -> Bool {
+		guard !Platform.isRunningUnitTests else {
+			return false
+		}
+		return UserDefaults.standard.integer(forKey: syntheticReconcileVersionKey(for: account)) < Self.currentSyntheticReconcileVersion
+	}
+
+	private func markSyntheticReconcileCompleted(for account: Account) {
+		UserDefaults.standard.set(Self.currentSyntheticReconcileVersion, forKey: syntheticReconcileVersionKey(for: account))
+	}
+
+	/// One-time bidirectional reconciliation for synthetic content (Inbox / Newsletters / Trash):
+	/// 1. Ensures local synthetic feeds have `AccountWebFeed` records in CloudKit.
+	/// 2. Uploads any existing local synthetic articles (e.g. saved in earlier builds whose content
+	///    upload failed or was dropped from `Sync.sqlite3`).
+	/// 3. Resets zone change tokens so the immediately following fetch pulls any remote synthetic
+	///    articles that were previously missed or pruned by earlier startup cleanup.
+	private func prepareSyntheticReconciliationIfNeeded(for account: Account) async -> Bool {
+		guard !iCloudAccountIsUnavailable,
+			  !isReconcilingSyntheticContent,
+			  needsSyntheticReconcile(for: account) else {
+			return false
+		}
+
+		isReconcilingSyntheticContent = true
+		defer {
+			isReconcilingSyntheticContent = false
+		}
+
+		do {
+			if account.externalID == nil || !isZoneSubscribed(accountZone) || !isZoneSubscribed(articlesZone) {
+				try await ensureAccountAndZonesInitialized(for: account)
+			}
+
+			let syntheticFeeds = account.flattenedFeeds().filter(\.isSynthetic)
+			for feed in syntheticFeeds where feed.externalID == nil {
+				await ensureSyntheticFeedSyncedToCloud(feed)
+			}
+
+			let syntheticFeedIDs = Set(syntheticFeeds.map(\.feedID))
+			if !syntheticFeedIDs.isEmpty {
+				let syntheticArticles = await account.fetchArticlesAsync(.feedIDs(syntheticFeedIDs))
+				if !syntheticArticles.isEmpty {
+					let syncStatuses = Set(syntheticArticles.map { SyncStatus(articleID: $0.articleID, key: .new, flag: true) })
+					await syncDatabase.insertStatuses(syncStatuses)
+					let sendResult = try await sendArticleStatus(account: account, showProgress: false)
+					if sendResult.didFail {
+						Self.logger.error("CloudKitAccountDelegate: synthetic reconciliation upload failed — will retry next sync")
+						return false
+					}
+				}
+			}
+
+			accountZone.resetChangeToken()
+			articlesZone.resetChangeToken()
+			Self.logger.info("CloudKitAccountDelegate: prepared one-time synthetic content reconciliation")
+			return true
+		} catch {
+			Self.logger.error("CloudKitAccountDelegate: synthetic reconciliation setup failed: \(error.localizedDescription)")
+			return false
+		}
+	}
 
 	private func zoneSubscriptionKey(for zone: any CloudKitZone) -> String {
 		"cloudkit.subscribed.\(zone.zoneID.zoneName).\(zone.zoneID.ownerName)"
@@ -1086,6 +1185,7 @@ private extension CloudKitAccountDelegate {
 		}
 
 		let fetchChangesDetail = "Fetching account zone changes \(activityLog.nextTaskNumberString())"
+		let preparedSyntheticReconcile = await prepareSyntheticReconciliationIfNeeded(for: account)
 
 		// When iCloud fails, note the error but keep going — downloading feeds requires
 		// no iCloud, and syncing catches up on a later refresh.
@@ -1117,13 +1217,18 @@ private extension CloudKitAccountDelegate {
 		let feeds = account.flattenedFeeds()
 
 		// Skip the remaining iCloud stages when one has already failed — they’d fail the same way.
+		var articlesZoneFailed = false
 		if iCloudError == nil {
 			do {
-				try await refreshArticleStatus()
+				articlesZoneFailed = try await refreshArticleStatusReturningDidFail()
 			} catch {
+				articlesZoneFailed = true
 				account.postSyncError(error, operation: "Refreshing article status")
 				iCloudError = error
 			}
+		}
+		if preparedSyntheticReconcile && iCloudError == nil && !articlesZoneFailed {
+			markSyntheticReconcileCompleted(for: account)
 		}
 		syncProgress.completeTask()
 
@@ -1339,9 +1444,11 @@ private extension CloudKitAccountDelegate {
 	func storeArticleChanges(new: Set<Article>?, updated: Set<Article>?, deleted: Set<Article>?) async {
 		// New records with a read status aren't really new, they just didn't have the read article stored
 		Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public)")
+		let filteredNew = new?.filter { $0.status.read == false }
+		let hasChanges = !(filteredNew?.isEmpty ?? true) || !(updated?.isEmpty ?? true) || !(deleted?.isEmpty ?? true)
+
 		await withTaskGroup(of: Void.self) { group in
-			if let new = new {
-				let filteredNew = new.filter { $0.status.read == false }
+			if let filteredNew, !filteredNew.isEmpty {
 				group.addTask {
 					await self.insertSyncStatuses(articles: filteredNew, statusKey: .new, flag: true)
 				}
@@ -1353,6 +1460,13 @@ private extension CloudKitAccountDelegate {
 
 			group.addTask {
 				await self.insertSyncStatuses(articles: deleted, statusKey: .deleted, flag: true)
+			}
+		}
+
+		if hasChanges {
+			lastNoChangeSyncDate = nil
+			if let account {
+				NotificationCenter.default.post(name: .AccountDidQueueArticleStatuses, object: account)
 			}
 		}
 		Self.logger.debug("CloudKitAccountDelegate: \(#function, privacy: .public) did complete")
@@ -1467,11 +1581,9 @@ private extension CloudKitAccountDelegate {
 
 extension CloudKitAccountDelegate: LocalAccountRefresherDelegate {
 
-	func localAccountRefresher(_ refresher: LocalAccountRefresher, articleChanges: ArticleChanges) {
-		Task {
-			await storeArticleChanges(new: articleChanges.new,
-									  updated: articleChanges.updated,
-									  deleted: articleChanges.deleted)
-		}
+	func localAccountRefresher(_ refresher: LocalAccountRefresher, articleChanges: ArticleChanges) async {
+		await storeArticleChanges(new: articleChanges.new,
+								  updated: articleChanges.updated,
+								  deleted: articleChanges.deleted)
 	}
 }

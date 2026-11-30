@@ -60,6 +60,9 @@ public extension Account {
 			throw AccountError.invalidParameter
 		}
 		if let existing = existingFeed(withURL: url) {
+			if type == .cloudKit, existing.externalID == nil, let cloudKitDelegate = delegate as? CloudKitAccountDelegate {
+				await cloudKitDelegate.ensureSyntheticFeedSyncedToCloud(existing)
+			}
 			return existing
 		}
 		guard type == .onMyMac || type == .cloudKit else {
@@ -76,10 +79,42 @@ public extension Account {
 		return feed
 	}
 
+	/// Ensures a local synthetic feed exists in the account's feed tree (e.g. when synced articles
+	/// arrive from CloudKit Articles zone before Account zone has delivered the synthetic feed record).
+	@discardableResult
+	func ensureLocalSyntheticFeedIfNeeded(feedURL: String) -> Feed? {
+		guard SyntheticFeedIdentifier.isSyntheticFeedID(feedURL) else {
+			return nil
+		}
+		if let existing = existingFeed(withURL: feedURL) {
+			return existing
+		}
+		let defaultName: String
+		if SyntheticFeedIdentifier.isReadLaterFeedID(feedURL) {
+			defaultName = NSLocalizedString("Read Later", comment: "Read Later synthetic feed name")
+		} else if SyntheticFeedIdentifier.isNewsletterFeedID(feedURL) {
+			defaultName = NSLocalizedString("Newsletters", comment: "Newsletters synthetic feed name")
+		} else if SyntheticFeedIdentifier.isTrashFeedID(feedURL) {
+			defaultName = NSLocalizedString("Trash", comment: "Trash synthetic feed name")
+		} else {
+			defaultName = feedURL
+		}
+		let feed = createFeed(with: defaultName, url: feedURL, feedID: feedURL, homePageURL: nil)
+		feed.editedName = defaultName
+		addFeedToTreeAtTopLevel(feed)
+		updateUnreadCounts(feeds: Set([feed]))
+		return feed
+	}
+
 	/// Inserts or updates synthetic articles (Read Later / Newsletters / Trash) without purging older entries,
 	/// and triggers immediate iCloud sync when backed by CloudKit.
 	@discardableResult
-	func saveSyntheticItems(_ parsedItems: Set<ParsedItem>, toFeedURL feedURL: String, defaultFeedName: String) async throws -> ArticleChanges {
+	func saveSyntheticItems(
+		_ parsedItems: Set<ParsedItem>,
+		toFeedURL feedURL: String,
+		defaultFeedName: String,
+		forceSyncIfUnchanged: Bool = false
+	) async throws -> ArticleChanges {
 		guard !parsedItems.isEmpty else {
 			return ArticleChanges()
 		}
@@ -87,10 +122,76 @@ public extension Account {
 		let changes = await updateAsync(feedID: feed.feedID, parsedItems: parsedItems, deleteOlder: false)
 
 		if let cloudKitDelegate = delegate as? CloudKitAccountDelegate {
-			await cloudKitDelegate.syncSyntheticArticleChanges(changes)
+			let hasChangedArticles = !(changes.new?.isEmpty ?? true) || !(changes.updated?.isEmpty ?? true)
+			if hasChangedArticles {
+				await cloudKitDelegate.syncSyntheticArticleChanges(changes)
+			} else if forceSyncIfUnchanged {
+				let articleIDs = Set(parsedItems.map { Article.calculatedArticleID(feedID: feed.feedID, uniqueID: $0.uniqueID) })
+				await cloudKitDelegate.syncSyntheticArticleIDs(articleIDs)
+			}
 		}
 
 		return changes
+	}
+
+	/// Migrates any Read Later (Inbox) articles trapped in this local account into `destinationAccount`
+	/// (typically the active iCloud account), preserving read/starred statuses, then removes the local copies.
+	@discardableResult
+	func migrateReadLaterArticles(to destinationAccount: Account) async throws -> Int {
+		guard self !== destinationAccount,
+			  type == .onMyMac,
+			  destinationAccount.type == .cloudKit else {
+			return 0
+		}
+
+		let localReadLaterFeeds = flattenedFeeds().filter(\.isReadLaterFeed)
+		guard !localReadLaterFeeds.isEmpty else {
+			return 0
+		}
+
+		let localFeedIDs = Set(localReadLaterFeeds.map(\.feedID))
+		let localArticles = await fetchArticlesAsync(.feedIDs(localFeedIDs))
+		guard !localArticles.isEmpty else {
+			return 0
+		}
+
+		let targetFeedURL = SyntheticFeedIdentifier.defaultReadLaterFeedURL
+		let items = Set(localArticles.map { article in
+			Self.makeParsedItem(
+				from: article,
+				targetFeedURL: targetFeedURL,
+				uniqueID: article.uniqueID,
+				dateModifiedOverride: nil
+			)
+		})
+
+		_ = try await destinationAccount.saveSyntheticItems(
+			items,
+			toFeedURL: targetFeedURL,
+			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later synthetic feed name"),
+			forceSyncIfUnchanged: true
+		)
+
+		let readArticleIDs = Set(localArticles.filter(\.status.read).map {
+			Article.calculatedArticleID(feedID: targetFeedURL, uniqueID: $0.uniqueID)
+		})
+		if !readArticleIDs.isEmpty {
+			try? await destinationAccount.markArticles(articleIDs: readArticleIDs, statusKey: .read, flag: true)
+		}
+
+		let starredArticleIDs = Set(localArticles.filter(\.status.starred).map {
+			Article.calculatedArticleID(feedID: targetFeedURL, uniqueID: $0.uniqueID)
+		})
+		if !starredArticleIDs.isEmpty {
+			try? await destinationAccount.markArticles(articleIDs: starredArticleIDs, statusKey: .starred, flag: true)
+		}
+
+		await delete(articleIDs: Set(localArticles.map(\.articleID)))
+		for feed in localReadLaterFeeds {
+			removeAllInstancesOfFeedFromTreeAtAllLevels(feed)
+		}
+
+		return localArticles.count
 	}
 
 	/// Moves Read Later or Newsletter articles into this account's synced Trash feed,

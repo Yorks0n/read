@@ -145,6 +145,13 @@ enum SystemCollectionKind: String, CaseIterable, Hashable, Sendable {
 		return false
 	}
 
+	var isInboxCollection: Bool {
+		if case .system(.inbox) = self {
+			return true
+		}
+		return false
+	}
+
 	var isArchiveCollection: Bool {
 		if case .system(.archive) = self {
 			return true

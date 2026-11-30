@@ -109,7 +109,8 @@ final class ShareViewController: NSViewController {
 		let name = nameTextField.stringValue.isEmpty ? nil : nameTextField.stringValue
 
 		if isReadLaterSelected() {
-			let preferredAccount = extensionContainers?.accounts.first(where: { $0.name == "iCloud" })
+			let preferredAccount = extensionContainers?.accounts.first(where: { $0.type == .cloudKit })
+				?? extensionContainers?.accounts.first(where: { $0.name == "iCloud" })
 				?? extensionContainers?.accounts.first
 			if let containerID = preferredAccount?.containerID {
 				let request = ExtensionFeedAddRequest(

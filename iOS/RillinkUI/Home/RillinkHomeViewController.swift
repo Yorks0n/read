@@ -210,12 +210,16 @@ import RSCore
 		let center = NotificationCenter.default
 		let names: [Notification.Name] = [
 			.UnreadCountDidChange,
+			.StatusesDidChange,
+			.AccountDidDownloadArticles,
+			.AccountDidDeleteArticles,
 			.ChildrenDidChange,
 			.DisplayNameDidChange,
 			.AccountStateDidChange,
 			.UserDidAddAccount,
 			.UserDidDeleteAccount,
 			.AccountRefreshDidFinish,
+			.appDidBecomeActive,
 			.feedIconImageDidChange,
 			.sidebarSmartFeedsVisibilityDidChange,
 			.unreadCountDisplaySettingDidChange,

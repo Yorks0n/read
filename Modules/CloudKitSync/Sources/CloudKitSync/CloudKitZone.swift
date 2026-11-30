@@ -40,6 +40,113 @@ private struct CloudKitZoneCaptures<Success>: @unchecked Sendable {
 	let completion: (Result<Success, Error>) -> Void
 }
 
+private final class ZoneChangesBatchState: @unchecked Sendable {
+	private let lock = NSLock()
+	private var changedRecords = [CKRecord]()
+	private var deletedRecordKeys = [CloudKitRecordKey]()
+	private var savedChangeToken: CKServerChangeToken?
+	private var moreComing = false
+
+	init(initialToken: CKServerChangeToken?) {
+		self.savedChangeToken = initialToken
+	}
+
+	func appendChanged(_ record: CKRecord) {
+		lock.lock()
+		changedRecords.append(record)
+		lock.unlock()
+	}
+
+	func appendDeleted(_ key: CloudKitRecordKey) {
+		lock.lock()
+		deletedRecordKeys.append(key)
+		lock.unlock()
+	}
+
+	func updateFetchResult(token: CKServerChangeToken?, moreComing: Bool) {
+		lock.lock()
+		self.savedChangeToken = token
+		self.moreComing = moreComing
+		lock.unlock()
+	}
+
+	func snapshot() -> (changed: [CKRecord], deleted: [CloudKitRecordKey], token: CKServerChangeToken?, moreComing: Bool) {
+		lock.lock()
+		defer { lock.unlock() }
+		return (changedRecords, deletedRecordKeys, savedChangeToken, moreComing)
+	}
+}
+
+final class ModifyRecordsErrorTracker: @unchecked Sendable {
+	private let lock = NSLock()
+	private var saveErrors = [CKRecord.ID: Error]()
+	private var deleteErrors = [CKRecord.ID: Error]()
+
+	func recordSaveError(_ error: Error, for recordID: CKRecord.ID) {
+		lock.lock()
+		saveErrors[recordID] = error
+		lock.unlock()
+	}
+
+	func recordDeleteError(_ error: Error, for recordID: CKRecord.ID) {
+		lock.lock()
+		deleteErrors[recordID] = error
+		lock.unlock()
+	}
+
+	func snapshot() -> (saveErrors: [CKRecord.ID: Error], deleteErrors: [CKRecord.ID: Error]) {
+		lock.lock()
+		defer { lock.unlock() }
+		return (saveErrors, deleteErrors)
+	}
+
+	/// Combines per-record save/delete failures into a single error when `modifyRecordsResultBlock`
+	/// returns `.success` despite individual record rejections.
+	func synthesizedError(ignoreUnknownItemOnDelete: Bool = true, ignoreServerRecordChangedOnSave: Bool = false) -> Error? {
+		let (saves, deletes) = snapshot()
+		var relevantErrors = [AnyHashable: Error]()
+
+		for (recordID, error) in saves {
+			if ignoreServerRecordChangedOnSave, let ckError = error as? CKError, ckError.code == .serverRecordChanged {
+				continue
+			}
+			relevantErrors[recordID] = error
+		}
+
+		for (recordID, error) in deletes {
+			if ignoreUnknownItemOnDelete, let ckError = error as? CKError, ckError.code == .unknownItem {
+				continue
+			}
+			relevantErrors[recordID] = error
+		}
+
+		guard !relevantErrors.isEmpty else {
+			return nil
+		}
+
+		if relevantErrors.count == 1, let singleError = relevantErrors.values.first {
+			return singleError
+		}
+
+		let ckErrors = relevantErrors.compactMapValues { $0 as? CKError }
+		if ckErrors.count == relevantErrors.count {
+			return CKError(
+				.partialFailure,
+				userInfo: [
+					CKPartialErrorsByItemIDKey: ckErrors
+				]
+			)
+		}
+
+		return CKError(
+			.partialFailure,
+			userInfo: [
+				CKPartialErrorsByItemIDKey: relevantErrors
+			]
+		)
+	}
+}
+
 public protocol CloudKitZoneDelegate: AnyObject {
 	func cloudKitDidModify(changed: [CKRecord], deleted: [CloudKitRecordKey]) async throws
 }
@@ -373,19 +480,51 @@ public extension CloudKitZone {
 	/// Saves or modifies the records as long as they are unchanged relative to the local version
 	func saveIfNew(_ records: [CKRecord], completion: @escaping (Result<Void, Error>) -> Void) {
 		Self.logger.debug("CloudKitZone: saveIfNew \(self.zoneID.zoneName, privacy: .public)")
+		guard !records.isEmpty else {
+			completion(.success(()))
+			return
+		}
+
+		let zoneName = zoneID.zoneName
+		let errorTracker = ModifyRecordsErrorTracker()
+
 		let op = CKModifyRecordsOperation(recordsToSave: records, recordIDsToDelete: [CKRecord.ID]())
 		op.savePolicy = .ifServerRecordUnchanged
 		op.isAtomic = false
 		op.qualityOfService = Self.qualityOfService
 
+		op.perRecordSaveBlock = { recordID, result in
+			if case .failure(let error) = result {
+				if let ckError = error as? CKError, ckError.code == .serverRecordChanged {
+					Self.logger.debug("CloudKitZone: \(zoneName, privacy: .public) saveIfNew skipped existing record \(recordID.recordName, privacy: .public)")
+				} else {
+					Self.logger.error("CloudKitZone: \(zoneName, privacy: .public) saveIfNew failed saving record \(recordID.recordName, privacy: .public): \(error.localizedDescription, privacy: .public)")
+					errorTracker.recordSaveError(error, for: recordID)
+				}
+			}
+		}
+
 		op.modifyRecordsResultBlock = { [weak self] result in
+			let synthesizedRecordError = errorTracker.synthesizedError(ignoreUnknownItemOnDelete: true, ignoreServerRecordChangedOnSave: true)
 			Task { @MainActor [weak self] in
 				guard let self else {
 					completion(.failure(CloudKitZoneError.unknown))
 					return
 				}
 
+				let effectiveResult: Result<Void, Error>
 				switch result {
+				case .success:
+					if let synthesizedRecordError {
+						effectiveResult = .failure(synthesizedRecordError)
+					} else {
+						effectiveResult = .success(())
+					}
+				case .failure(let error):
+					effectiveResult = .failure(error)
+				}
+
+				switch effectiveResult {
 				case .success:
 					completion(.success(()))
 				case .failure(let error):
@@ -438,7 +577,14 @@ public extension CloudKitZone {
 						saveChunksIfNew()
 
 					default:
-						completion(.failure(CloudKitError(error)))
+						// When the operation succeeded at the RPC level (no top-level error),
+						// a single non-zone/non-retryable record rejection in non-atomic `saveIfNew`
+						// was already logged above; do not block the rest of the RSS status queue.
+						if case .success = result {
+							completion(.success(()))
+						} else {
+							completion(.failure(CloudKitError(error)))
+						}
 					}
 				}
 			}
@@ -635,19 +781,53 @@ public extension CloudKitZone {
 			return
 		}
 
+		let zoneName = zoneID.zoneName
+		let errorTracker = ModifyRecordsErrorTracker()
+
 		let op = CKModifyRecordsOperation(recordsToSave: recordsToSave, recordIDsToDelete: recordIDsToDelete)
 		op.savePolicy = .changedKeys
 		op.isAtomic = true
 		op.qualityOfService = Self.qualityOfService
 
+		op.perRecordSaveBlock = { recordID, result in
+			if case .failure(let error) = result {
+				Self.logger.error("CloudKitZone: \(zoneName, privacy: .public) modify failed saving record \(recordID.recordName, privacy: .public): \(error.localizedDescription, privacy: .public)")
+				errorTracker.recordSaveError(error, for: recordID)
+			}
+		}
+
+		op.perRecordDeleteBlock = { recordID, result in
+			if case .failure(let error) = result {
+				if let ckError = error as? CKError, ckError.code == .unknownItem {
+					Self.logger.debug("CloudKitZone: \(zoneName, privacy: .public) modify delete ignored unknownItem for \(recordID.recordName, privacy: .public)")
+				} else {
+					Self.logger.error("CloudKitZone: \(zoneName, privacy: .public) modify failed deleting record \(recordID.recordName, privacy: .public): \(error.localizedDescription, privacy: .public)")
+					errorTracker.recordDeleteError(error, for: recordID)
+				}
+			}
+		}
+
 		op.modifyRecordsResultBlock = { [weak self] result in
+			let synthesizedRecordError = errorTracker.synthesizedError(ignoreUnknownItemOnDelete: true, ignoreServerRecordChangedOnSave: false)
 			Task { @MainActor [weak self] in
 				guard let self else {
 					completion(.failure(CloudKitZoneError.unknown))
 					return
 				}
 
+				let effectiveResult: Result<Void, Error>
 				switch result {
+				case .success:
+					if let synthesizedRecordError {
+						effectiveResult = .failure(synthesizedRecordError)
+					} else {
+						effectiveResult = .success(())
+					}
+				case .failure(let error):
+					effectiveResult = .failure(error)
+				}
+
+				switch effectiveResult {
 				case .success:
 					completion(.success(()))
 				case .failure(let error):
@@ -743,11 +923,8 @@ public extension CloudKitZone {
     func fetchChangesInZone(completion: @escaping (Result<Void, Error>) -> Void) {
 
 		Self.logger.debug("CloudKitZone: fetchChangesInZone \(self.zoneID.zoneName, privacy: .public)")
-		var savedChangeToken = changeToken
-		var moreComing = false
-
-		var changedRecords = [CKRecord]()
-		var deletedRecordKeys = [CloudKitRecordKey]()
+		let batchState = ZoneChangesBatchState(initialToken: changeToken)
+		let zoneName = zoneID.zoneName
 
 		let zoneConfig = CKFetchRecordZoneChangesOperation.ZoneConfiguration()
 		zoneConfig.previousServerChangeToken = changeToken
@@ -756,35 +933,29 @@ public extension CloudKitZone {
 		op.qualityOfService = Self.qualityOfService
 
         op.recordWasChangedBlock = { _, result in
-			Task { @MainActor in
-				Self.logger.debug("CloudKitZone: fetchChangesInZone \(self.zoneID.zoneName, privacy: .public) recordWasChangedBlock")
-				if let record = try? result.get() {
-					Self.logger.debug("CloudKitZone: fetchChangesInZone \(self.zoneID.zoneName, privacy: .public) record created \(record.creationDate ?? Date.distantPast) updated \(record.modificationDate ?? Date.distantPast)")
-					changedRecords.append(record)
-				}
+			Self.logger.debug("CloudKitZone: fetchChangesInZone \(zoneName, privacy: .public) recordWasChangedBlock")
+			if let record = try? result.get() {
+				Self.logger.debug("CloudKitZone: fetchChangesInZone \(zoneName, privacy: .public) record created \(record.creationDate ?? Date.distantPast) updated \(record.modificationDate ?? Date.distantPast)")
+				batchState.appendChanged(record)
 			}
         }
 
         op.recordWithIDWasDeletedBlock = { recordID, recordType in
-			Task { @MainActor in
-				Self.logger.debug("CloudKitZone: fetchChangesInZone \(self.zoneID.zoneName, privacy: .public) recordWithIDWasDeletedBlock \(recordID)")
-				let recordKey = CloudKitRecordKey(recordType: recordType, recordID: recordID)
-				deletedRecordKeys.append(recordKey)
-			}
+			Self.logger.debug("CloudKitZone: fetchChangesInZone \(zoneName, privacy: .public) recordWithIDWasDeletedBlock \(recordID)")
+			let recordKey = CloudKitRecordKey(recordType: recordType, recordID: recordID)
+			batchState.appendDeleted(recordKey)
         }
 
 		op.recordZoneFetchResultBlock = { _, result in
-			Task { @MainActor in
-				Self.logger.debug("CloudKitZone: fetchChangesInZone \(self.zoneID.zoneName, privacy: .public) recordZoneFetchResultBlock")
-				if case .success(let (serverChangeToken, _, serverMoreComing)) = result {
-					Self.logger.debug("CloudKitZone: fetchChangesInZone \(self.zoneID.zoneName, privacy: .public) serverChangeToken \(serverChangeToken) moreComing \(serverMoreComing)")
-					savedChangeToken = serverChangeToken
-					moreComing = serverMoreComing
-				}
+			Self.logger.debug("CloudKitZone: fetchChangesInZone \(zoneName, privacy: .public) recordZoneFetchResultBlock")
+			if case .success(let (serverChangeToken, _, serverMoreComing)) = result {
+				Self.logger.debug("CloudKitZone: fetchChangesInZone \(zoneName, privacy: .public) serverChangeToken \(serverChangeToken) moreComing \(serverMoreComing)")
+				batchState.updateFetchResult(token: serverChangeToken, moreComing: serverMoreComing)
 			}
 		}
 
         op.fetchRecordZoneChangesResultBlock = { [weak self] result in
+			let snapshot = batchState.snapshot()
 			Task { @MainActor [weak self] in
 				let zoneIDName = self?.zoneID.zoneName ?? "[self deallocated]"
 				Self.logger.debug("CloudKitZone: fetchChangesInZone \(zoneIDName, privacy: .public) fetchRecordZoneChangesResultBlock")
@@ -792,6 +963,11 @@ public extension CloudKitZone {
 					completion(.failure(CloudKitZoneError.unknown))
 					return
 				}
+
+				let changedRecords = snapshot.changed
+				let deletedRecordKeys = snapshot.deleted
+				let savedChangeToken = snapshot.token
+				let moreComing = snapshot.moreComing
 
 				switch result {
 				case .success:

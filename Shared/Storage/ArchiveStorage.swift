@@ -61,6 +61,12 @@ struct ArchivedArticleMetadata: Codable, Sendable {
 			name: .StatusesDidChange,
 			object: nil
 		)
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(handleAccountDidDownloadArticles(_:)),
+			name: .AccountDidDownloadArticles,
+			object: nil
+		)
 
 		Task { @MainActor in
 			await refreshDiskStats()
@@ -284,16 +290,54 @@ struct ArchivedArticleMetadata: Codable, Sendable {
 	@objc private func handleStatusesDidChange(_ notification: Notification) {
 		guard let statusKey = notification.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key,
 			  statusKey == .starred,
-			  let flag = notification.userInfo?[Account.UserInfoKey.statusFlag] as? Bool,
-			  let articles = notification.userInfo?[Account.UserInfoKey.articles] as? Set<Article> else {
+			  let flag = notification.userInfo?[Account.UserInfoKey.statusFlag] as? Bool else {
 			return
 		}
 
-		for article in articles {
-			if flag {
+		if let articles = notification.userInfo?[Account.UserInfoKey.articles] as? Set<Article>, !articles.isEmpty {
+			for article in articles {
+				if flag {
+					archive(article)
+				} else {
+					removeArchivedContent(accountID: article.accountID, articleID: article.articleID)
+				}
+			}
+			return
+		}
+
+		guard let account = notification.object as? Account,
+			  let articleIDs = notification.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String>,
+			  !articleIDs.isEmpty else {
+			return
+		}
+
+		if flag {
+			Task { @MainActor in
+				let fetched = await account.fetchArticlesAsync(.articleIDs(articleIDs))
+				for article in fetched where article.status.starred && !article.isTrashedArticle {
+					self.archive(article)
+				}
+			}
+		} else {
+			for articleID in articleIDs {
+				removeArchivedContent(accountID: account.accountID, articleID: articleID)
+			}
+		}
+	}
+
+	@objc private func handleAccountDidDownloadArticles(_ notification: Notification) {
+		var candidates = Set<Article>()
+		if let newArticles = notification.userInfo?[Account.UserInfoKey.newArticles] as? Set<Article> {
+			candidates.formUnion(newArticles)
+		}
+		if let updatedArticles = notification.userInfo?[Account.UserInfoKey.updatedArticles] as? Set<Article> {
+			candidates.formUnion(updatedArticles)
+		}
+		for article in candidates where article.status.starred && !article.isTrashedArticle {
+			let htmlURL = articleDirectoryURL(accountID: article.accountID, articleID: article.articleID)
+				.appendingPathComponent("content.html")
+			if !FileManager.default.fileExists(atPath: htmlURL.path) {
 				archive(article)
-			} else {
-				removeArchivedContent(accountID: article.accountID, articleID: article.articleID)
 			}
 		}
 	}

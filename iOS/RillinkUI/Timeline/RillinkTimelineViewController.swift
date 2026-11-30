@@ -345,8 +345,10 @@ import RSCore
 		let center = NotificationCenter.default
 		let reloadNames: [Notification.Name] = [
 			.AccountDidDownloadArticles,
+			.AccountDidDeleteArticles,
 			.AccountRefreshDidFinish,
 			.ChildrenDidChange,
+			.appDidBecomeActive,
 			.archiveStorageDidChange,
 			.timelineGroupingDidChange,
 			.articleListStyleDidChange,
@@ -375,10 +377,15 @@ import RSCore
 
 	@objc private func handleStatusesDidChange(_ note: Notification) {
 		guard let articleIDs = note.userInfo?[Account.UserInfoKey.articleIDs] as? Set<String> else {
+			scheduleFullFetch()
+			return
+		}
+		if collection.isUnreadCollection || collection.isArchiveCollection || collection.isInboxCollection || isHidingReadItems {
+			scheduleFullFetch()
 			return
 		}
 		let relevant = articleIDs.filter { articlesByID[$0] != nil }
-		if !relevant.isEmpty {
+		if !relevant.isEmpty && relevant.count == articleIDs.count {
 			reconfigureArticleRows(Array(relevant))
 		} else {
 			scheduleFullFetch()
@@ -578,11 +585,10 @@ import RSCore
 	private func buildSubtitleText() -> String {
 		if collection.isArchiveCollection {
 			let count = displayedArticlesFlat.count
-			let disk = ArchiveStorage.shared.formattedDiskUsage
 			let fmt = count == 1
-				? NSLocalizedString("%d saved article · %@ on disk", comment: "Single archived article stats")
-				: NSLocalizedString("%d saved articles · %@ on disk", comment: "Archived articles stats")
-			return String(format: fmt, count, disk)
+				? NSLocalizedString("%d saved article", comment: "Single archived article count")
+				: NSLocalizedString("%d saved articles", comment: "Multiple archived articles count")
+			return String(format: fmt, count)
 		}
 		if collection.isTrash {
 			let count = displayedArticlesFlat.count

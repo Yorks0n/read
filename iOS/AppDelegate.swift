@@ -116,9 +116,8 @@ import Images
 		refreshTimer = AccountRefreshTimer()
 		refreshTimer?.update()
 
-		#if DEBUG
+		ArticleStatusSyncTimer.shared.start()
 		ArticleStatusSyncTimer.shared.update()
-		#endif
 
 		return true
 
@@ -219,6 +218,7 @@ import Images
 		hasHandledInitialLaunchRefresh = true
 
 		if isInitialLaunch {
+			ArticleStatusSyncTimer.shared.noteSyncTriggered()
 			if AppDefaults.refreshOnLaunch {
 				if let refreshTimer {
 					refreshTimer.timedRefresh(nil)
@@ -232,6 +232,7 @@ import Images
 			return
 		}
 
+		ArticleStatusSyncTimer.shared.noteSyncTriggered()
 		let interval = AppDefaults.refreshInterval
 		if interval == .manually {
 			refreshTimer?.invalidate()
@@ -399,7 +400,7 @@ private extension AppDelegate {
 		}
 
 		let syncTask = Task { @MainActor in
-			await AccountManager.shared.syncArticleStatusAll()
+			await AccountManager.shared.syncArticleStatusAll(ignoreBackoff: true)
 			isSyncArticleStatusRunning = false
 			endSyncBackgroundTask()
 		}
