@@ -16,8 +16,8 @@ final class EmailImporterTests: XCTestCase {
 
 		let rawEML = """
 		From: =?UTF-8?B?\(Data("阮一峰周刊".utf8).base64EncodedString())?= <weekly@example.com>\r
-		To: yorkson+sub@gmail.com\r
-		Delivered-To: yorkson+sub@gmail.com\r
+		To: reader+sub@example.com\r
+		Delivered-To: reader+sub@example.com\r
 		Subject: =?UTF-8?B?\(subjectB64)?=\r
 		Date: Mon, 23 Nov 2026 09:30:00 +0800\r
 		Message-ID: <issue-42@weekly.example.com>\r
@@ -54,7 +54,7 @@ final class EmailImporterTests: XCTestCase {
 		XCTAssertEqual(message.senderName, "阮一峰周刊")
 		XCTAssertEqual(message.senderEmail, "weekly@example.com")
 		XCTAssertEqual(message.messageID, "<issue-42@weekly.example.com>")
-		XCTAssertTrue(message.recipients.contains("yorkson+sub@gmail.com"))
+		XCTAssertTrue(message.recipients.contains("reader+sub@example.com"))
 		XCTAssertNotNil(message.date)
 		XCTAssertNotNil(message.inlineMedia["hero01"])
 
@@ -76,7 +76,7 @@ final class EmailImporterTests: XCTestCase {
 	func testIMAPSyncServiceIncrementalFlowWithMockServer() async throws {
 		let sampleEML = """
 		From: Stratechery <ben@stratechery.com>\r
-		To: yorkson+sub@gmail.com\r
+		To: reader+sub@example.com\r
 		Subject: Weekly Update\r
 		Date: Mon, 23 Nov 2026 10:00:00 +0000\r
 		Message-ID: <stratechery-99@stratechery.com>\r

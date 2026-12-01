@@ -25,9 +25,9 @@ final class WebExtractorTests: XCTestCase {
 			<meta property="og:title" content="Deep Dive into Swift Concurrency" />
 			<meta property="og:description" content="A practical guide to actors and Sendable." />
 			<meta property="og:image" content="/images/cover.png" />
-			<meta name="author" content="Yorkson" />
+			<meta name="author" content="Sample Author" />
 			<meta property="article:published_time" content="2026-10-15T08:30:00Z" />
-			<link rel="canonical" href="https://yorks0n.com/blog/swift-concurrency?utm_campaign=rss" />
+			<link rel="canonical" href="https://example.com/blog/swift-concurrency?utm_campaign=rss" />
 		</head>
 		<body>
 			<nav><a href="/home">Home</a><a href="/about">About</a></nav>
@@ -43,25 +43,25 @@ final class WebExtractorTests: XCTestCase {
 		</html>
 		"""
 
-		let sourceURL = try XCTUnwrap(URL(string: "https://yorks0n.com/blog/swift-concurrency?utm_source=wechat"))
+		let sourceURL = try XCTUnwrap(URL(string: "https://example.com/blog/swift-concurrency?utm_source=wechat"))
 		let extractor = HTMLContentExtractor()
 		let article = try extractor.extract(from: html, url: sourceURL)
 
 		XCTAssertEqual(article.title, "Deep Dive into Swift Concurrency")
-		XCTAssertEqual(article.author, "Yorkson")
+		XCTAssertEqual(article.author, "Sample Author")
 		XCTAssertEqual(article.language, "zh-CN")
-		XCTAssertEqual(article.canonicalURL.absoluteString, "https://yorks0n.com/blog/swift-concurrency")
-		XCTAssertEqual(article.leadImageURL, "https://yorks0n.com/images/cover.png")
+		XCTAssertEqual(article.canonicalURL.absoluteString, "https://example.com/blog/swift-concurrency")
+		XCTAssertEqual(article.leadImageURL, "https://example.com/images/cover.png")
 		XCTAssertNotNil(article.datePublished)
-		XCTAssertTrue(article.contentHTML.contains("https://yorks0n.com/assets/diagram.png"))
-		XCTAssertTrue(article.contentHTML.contains("https://yorks0n.com/docs/actors"))
+		XCTAssertTrue(article.contentHTML.contains("https://example.com/assets/diagram.png"))
+		XCTAssertTrue(article.contentHTML.contains("https://example.com/docs/actors"))
 		XCTAssertFalse(article.contentHTML.contains("alert('xss')"))
 		XCTAssertFalse(article.contentHTML.contains("Copyright 2026"))
 
 		let parsedItem = article.toParsedItem()
 		XCTAssertEqual(parsedItem.feedURL, SyntheticFeedIdentifier.defaultReadLaterFeedURL)
-		XCTAssertEqual(parsedItem.uniqueID, "https://yorks0n.com/blog/swift-concurrency")
-		XCTAssertEqual(parsedItem.authors?.first?.name, "Yorkson")
+		XCTAssertEqual(parsedItem.uniqueID, "https://example.com/blog/swift-concurrency")
+		XCTAssertEqual(parsedItem.authors?.first?.name, "Sample Author")
 	}
 
 	func testJSONLDExtractionFallback() throws {

@@ -331,7 +331,6 @@
 			membershipExceptions = (
 				/Localized/ShareExtension/ShareViewController.xib,
 				Resources/Info.plist,
-				Resources/Rillink.provisionprofile,
 				SafariExtension/Info.plist,
 				SafariExtension/SafariExtensionHandler.swift,
 				SafariExtension/ToolbarItemIcon.pdf,

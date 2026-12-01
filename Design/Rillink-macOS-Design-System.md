@@ -273,15 +273,15 @@ Subscriptions
 
 ---
 
-## 7. 与 Rillink（NetNewsWire_mod）现有代码的落地映射
+## 7. 与 Rillink 现有代码的落地映射
 
 | 新设计模块 | 现有代码位置 | 改造策略 |
 |---|---|---|
-| **Design Tokens & Motion** | [Shared/Motion.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Shared/Motion.swift)（新增 `DesignTokens.swift`） | 统一集中管理 Light/Dark 色值、字体、间距、圆角与 AppKit `CASpringAnimation` 助手 |
-| **三模式主窗口与极简 Chrome** | [Mac/MainWindow/MainWindowController.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Mac/MainWindow/MainWindowController.swift) | 重构 `NSSplitViewController` 支持 Management（2 栏）/ Reading（3 栏）/ Focus（1 栏）平滑切换；精简默认 11 按钮 Toolbar；默认移除复古 [MainWindowStatusBarView.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Mac/MainWindow/StatusBar/MainWindowStatusBarView.swift) |
-| **六大系统集合** | [Shared/SmartFeeds/SmartFeedsController.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Shared/SmartFeeds/SmartFeedsController.swift) | 由 `Today/Unread/Starred` 演进为 `Inbox / Newsletter / Unread / All Articles / Archive / Trash`，动态监听 Newsletter 配置与 `All Articles` 显隐设置 |
-| **Sidebar 视觉重塑** | [Mac/MainWindow/Sidebar/Cell/SidebarCellAppearance.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Mac/MainWindow/Sidebar/Cell/SidebarCellAppearance.swift)、[UnreadCountView.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Mac/MainWindow/Sidebar/UnreadCountView.swift) | 调整图标间距 `4→8pt`，统一无胶囊等宽数字未读计数，赋予 6 个系统集合专属语义色，增加底部轻辅助条 |
-| **无圆点文章列表 & 3 种密度** | [Mac/MainWindow/Timeline/Cell/TimelineCellAppearance.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Mac/MainWindow/Timeline/Cell/TimelineCellAppearance.swift)、[TimelineCellLayout.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Mac/MainWindow/Timeline/Cell/TimelineCellLayout.swift)、[TimelineTableRowView.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Mac/MainWindow/Timeline/TimelineTableRowView.swift) | 移除 `UnreadIndicatorView` 圆点与 `starView`；校正标题 `Medium` 与元数据 `Regular` 层级；改为圆角 inset 选中态、无常驻分割线、支持时间分组 Header、3 种密度、Hover 快捷操作与 `NSTableViewRowAction` 滑动 |
-| **Magic Plus 与快速导入** | [Shared/ReadLater/SaveReadLaterView.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Shared/ReadLater/SaveReadLaterView.swift)、`AddFeedWindowController.swift` | 整合为右下角 Magic Plus 浮层菜单 + 无模态 Quick Input 卡片（复用 `ReadLaterManager` 与 Feed 自动发现） |
-| **正文阅读器 & `Aa` 浮层** | [Mac/MainWindow/Detail/DetailViewController.swift](file:///Users/yorkson/opt/NetNewsWire_mod/Mac/MainWindow/Detail/DetailViewController.swift)、[Themes/Read.nnwtheme/stylesheet.css](file:///Users/yorkson/opt/NetNewsWire_mod/Themes/Read.nnwtheme/stylesheet.css) | 复用并升级 `Read.nnwtheme`，新增顶部 2px 进度条、原地 `Aa` 排版 Popover 与专注模式过渡 |
+| **Design Tokens & Motion** | [Shared/Motion.swift](../Shared/Motion.swift)（新增 `DesignTokens.swift`） | 统一集中管理 Light/Dark 色值、字体、间距、圆角与 AppKit `CASpringAnimation` 助手 |
+| **三模式主窗口与极简 Chrome** | [Mac/MainWindow/MainWindowController.swift](../Mac/MainWindow/MainWindowController.swift) | 重构 `NSSplitViewController` 支持 Management（2 栏）/ Reading（3 栏）/ Focus（1 栏）平滑切换；精简默认 11 按钮 Toolbar；默认移除复古 [MainWindowStatusBarView.swift](../Mac/MainWindow/StatusBar/MainWindowStatusBarView.swift) |
+| **六大系统集合** | [Shared/SmartFeeds/SmartFeedsController.swift](../Shared/SmartFeeds/SmartFeedsController.swift) | 由 `Today/Unread/Starred` 演进为 `Inbox / Newsletter / Unread / All Articles / Archive / Trash`，动态监听 Newsletter 配置与 `All Articles` 显隐设置 |
+| **Sidebar 视觉重塑** | [Mac/MainWindow/Sidebar/Cell/SidebarCellAppearance.swift](../Mac/MainWindow/Sidebar/Cell/SidebarCellAppearance.swift)、[UnreadCountView.swift](../Mac/MainWindow/Sidebar/UnreadCountView.swift) | 调整图标间距 `4→8pt`，统一无胶囊等宽数字未读计数，赋予 6 个系统集合专属语义色，增加底部轻辅助条 |
+| **无圆点文章列表 & 3 种密度** | [Mac/MainWindow/Timeline/Cell/TimelineCellAppearance.swift](../Mac/MainWindow/Timeline/Cell/TimelineCellAppearance.swift)、[TimelineCellLayout.swift](../Mac/MainWindow/Timeline/Cell/TimelineCellLayout.swift)、[TimelineTableRowView.swift](../Mac/MainWindow/Timeline/TimelineTableRowView.swift) | 移除 `UnreadIndicatorView` 圆点与 `starView`；校正标题 `Medium` 与元数据 `Regular` 层级；改为圆角 inset 选中态、无常驻分割线、支持时间分组 Header、3 种密度、Hover 快捷操作与 `NSTableViewRowAction` 滑动 |
+| **Magic Plus 与快速导入** | [Shared/ReadLater/SaveReadLaterView.swift](../Shared/ReadLater/SaveReadLaterView.swift)、`AddFeedWindowController.swift` | 整合为右下角 Magic Plus 浮层菜单 + 无模态 Quick Input 卡片（复用 `ReadLaterManager` 与 Feed 自动发现） |
+| **正文阅读器 & `Aa` 浮层** | [Mac/MainWindow/Detail/DetailViewController.swift](../Mac/MainWindow/Detail/DetailViewController.swift)、[Themes/Read.nnwtheme/stylesheet.css](../Themes/Read.nnwtheme/stylesheet.css) | 复用并升级 `Read.nnwtheme`，新增顶部 2px 进度条、原地 `Aa` 排版 Popover 与专注模式过渡 |
 | **统一数据模型与独立归档存储** | `Modules/Articles/`、`Modules/ArticlesDatabase/`、`Shared/ReadLater/` | 扩展 `sourceType`、`archivedAt`、`archiveState`、`deletedAt`、`readingProgress`；新建 `ArchiveStorage` 隔离离线正文与图片持久化 |

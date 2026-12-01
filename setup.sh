@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "Read — Xcode Signing Setup"
+echo "Rillink — Xcode Signing Setup"
 echo
 echo "This script will create a SharedXcodeSettings folder and a DeveloperSettings.xcconfig file."
 echo
