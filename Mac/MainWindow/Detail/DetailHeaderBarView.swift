@@ -408,21 +408,24 @@ private extension DetailHeaderBarView {
 	@objc func trashClicked(_ sender: Any?) { onMoveToTrash?() }
 }
 
-private class DetailQuietBarButton: NSButton {
+private class DetailQuietBarButton: RillinkInteractiveButton {
 
 	var isActiveTint = false {
 		didSet {
-			updateFill()
+			visualStateDidChange(animated: true)
 		}
 	}
 
-	private var trackingAreaRef: NSTrackingArea?
-	private var isHovered = false {
-		didSet {
-			if isHovered != oldValue {
-				updateFill()
-			}
-		}
+	override init(frame frameRect: NSRect) {
+		super.init(frame: frameRect)
+		focusRingShape = .roundedRect(6.0)
+		layer?.cornerRadius = 6.0
+	}
+
+	required init?(coder: NSCoder) {
+		super.init(coder: coder)
+		focusRingShape = .roundedRect(6.0)
+		layer?.cornerRadius = 6.0
 	}
 
 	override var intrinsicContentSize: NSSize {
@@ -444,46 +447,17 @@ private class DetailQuietBarButton: NSButton {
 		invalidateIntrinsicContentSize()
 	}
 
-	override func viewDidChangeEffectiveAppearance() {
-		super.viewDidChangeEffectiveAppearance()
-		updateFill(animated: false)
-	}
-
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
-		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
-	override func resetCursorRects() {
-		addCursorRect(bounds, cursor: .pointingHand)
-	}
-
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
-	}
-
-	private func updateFill(animated: Bool = true) {
+	override func visualStateDidChange(animated: Bool) {
+		let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 		effectiveAppearance.performAsCurrentDrawingAppearance {
 			let bg: CGColor
-			if isActiveTint {
+			if isPressed && isEnabled {
+				bg = isActiveTint
+					? DesignTokens.Colors.accentAction.withAlphaComponent(isDark ? 0.28 : 0.20).cgColor
+					: DesignTokens.Colors.surfaceSelection.cgColor
+			} else if isActiveTint {
 				bg = DesignTokens.Colors.accentActionSoft.cgColor
-			} else if isHovered {
+			} else if isHovered && isEnabled {
 				bg = DesignTokens.Colors.surfaceHover.cgColor
 			} else {
 				bg = NSColor.clear.cgColor
@@ -493,8 +467,8 @@ private class DetailQuietBarButton: NSButton {
 	}
 }
 
-/// Reader Translate button supporting single-click default-mode toggle and
-/// press-and-hold (0.35s) or right-click mode menu popup.
+/// Reader Translate button supporting single-click default-mode toggle,
+/// press-and-hold (0.35s) or right-click mode menu popup, and full keyboard activation.
 private final class DetailTranslateBarButton: DetailQuietBarButton {
 
 	var onShortClick: (() -> Void)?
@@ -503,19 +477,56 @@ private final class DetailTranslateBarButton: DetailQuietBarButton {
 	private var longPressWorkItem: DispatchWorkItem?
 	private var didTriggerLongPress = false
 
+	override init(frame frameRect: NSRect) {
+		super.init(frame: frameRect)
+		target = self
+		action = #selector(handleKeyboardClick(_:))
+	}
+
+	required init?(coder: NSCoder) {
+		super.init(coder: coder)
+		target = self
+		action = #selector(handleKeyboardClick(_:))
+	}
+
+	@objc private func handleKeyboardClick(_ sender: Any?) {
+		onShortClick?()
+	}
+
+	override func keyDown(with event: NSEvent) {
+		if event.keyCode == 125 { // Down arrow opens translation mode menu
+			onLongPressOrRightClick?(self)
+			return
+		}
+		super.keyDown(with: event)
+	}
+
+	override func accessibilityPerformPress() -> Bool {
+		onShortClick?()
+		return true
+	}
+
+	override func accessibilityPerformShowMenu() -> Bool {
+		onLongPressOrRightClick?(self)
+		return true
+	}
+
 	override func mouseDown(with event: NSEvent) {
+		RillinkFocusManager.clearNonTextKeyboardFocusIfNeeded(in: window)
 		if event.modifierFlags.contains(.control) {
 			onLongPressOrRightClick?(self)
 			return
 		}
 		didTriggerLongPress = false
 		longPressWorkItem?.cancel()
+		setPressedState(true)
 
 		let workItem = DispatchWorkItem { [weak self] in
 			guard let self else {
 				return
 			}
 			self.didTriggerLongPress = true
+			self.setPressedState(false)
 			self.onLongPressOrRightClick?(self)
 		}
 		longPressWorkItem = workItem
@@ -524,7 +535,9 @@ private final class DetailTranslateBarButton: DetailQuietBarButton {
 
 	override func mouseDragged(with event: NSEvent) {
 		let location = convert(event.locationInWindow, from: nil)
-		if !bounds.insetBy(dx: -8, dy: -8).contains(location) {
+		let inside = bounds.insetBy(dx: -8, dy: -8).contains(location)
+		setPressedState(inside && !didTriggerLongPress)
+		if !inside {
 			longPressWorkItem?.cancel()
 			longPressWorkItem = nil
 		}
@@ -533,6 +546,7 @@ private final class DetailTranslateBarButton: DetailQuietBarButton {
 	override func mouseUp(with event: NSEvent) {
 		longPressWorkItem?.cancel()
 		longPressWorkItem = nil
+		setPressedState(false)
 		guard !didTriggerLongPress else {
 			didTriggerLongPress = false
 			return
@@ -544,8 +558,10 @@ private final class DetailTranslateBarButton: DetailQuietBarButton {
 	}
 
 	override func rightMouseDown(with event: NSEvent) {
+		RillinkFocusManager.clearNonTextKeyboardFocusIfNeeded(in: window)
 		longPressWorkItem?.cancel()
 		longPressWorkItem = nil
+		setPressedState(false)
 		onLongPressOrRightClick?(self)
 	}
 }

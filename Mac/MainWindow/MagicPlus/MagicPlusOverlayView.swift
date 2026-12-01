@@ -526,12 +526,10 @@ private extension MagicPlusOverlayView {
 
 // MARK: - Perfect Circular Magic Plus FAB with Hover Elevation & Centered Glyph Rotation
 
-private final class MagicPlusFABButton: NSButton {
+private final class MagicPlusFABButton: RillinkInteractiveButton {
 
 	private let circleLayer = CALayer()
 	private let plusImageView = NSImageView()
-	private var trackingAreaRef: NSTrackingArea?
-	private var isHovered = false
 	private var isOpen = false
 
 	override init(frame frameRect: NSRect) {
@@ -548,8 +546,10 @@ private final class MagicPlusFABButton: NSButton {
 		isBordered = false
 		title = ""
 		image = nil
-		wantsLayer = true
+		focusRingShape = .circle
 		layer?.masksToBounds = false
+		setAccessibilityRole(.button)
+		setAccessibilityLabel(NSLocalizedString("Quick Import", comment: "Magic Plus"))
 
 		circleLayer.cornerRadius = 22.0
 		circleLayer.masksToBounds = false
@@ -558,9 +558,10 @@ private final class MagicPlusFABButton: NSButton {
 		plusImageView.translatesAutoresizingMaskIntoConstraints = false
 		plusImageView.wantsLayer = true
 		plusImageView.imageScaling = .scaleProportionallyDown
-		plusImageView.image = NSImage(systemSymbolName: "plus", accessibilityDescription: NSLocalizedString("Quick Import", comment: "Magic Plus"))?
+		plusImageView.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)?
 			.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
 		plusImageView.contentTintColor = .white
+		plusImageView.setAccessibilityElement(false)
 		addSubview(plusImageView)
 
 		NSLayoutConstraint.activate([
@@ -583,56 +584,31 @@ private final class MagicPlusFABButton: NSButton {
 		CATransaction.commit()
 	}
 
-	override func viewDidChangeEffectiveAppearance() {
-		super.viewDidChangeEffectiveAppearance()
-		refreshAppearance()
-	}
-
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
-		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
 	override func hitTest(_ point: NSPoint) -> NSView? {
 		let localPoint = convert(point, from: superview)
 		return bounds.contains(localPoint) ? self : nil
 	}
 
-	override func resetCursorRects() {
-		addCursorRect(bounds, cursor: .pointingHand)
+	override func visualStateDidChange(animated: Bool) {
+		refreshAppearance(animatedElevation: animated)
 	}
 
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-		updateHoverElevation(animated: true)
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
-		updateHoverElevation(animated: true)
-	}
-
-	func refreshAppearance() {
+	func refreshAppearance(animatedElevation: Bool = false) {
 		effectiveAppearance.performAsCurrentDrawingAppearance {
-			circleLayer.backgroundColor = DesignTokens.Colors.accentAction.cgColor
+			let baseColor = DesignTokens.Colors.accentAction
+			let fillColor: NSColor
+			if isPressed {
+				fillColor = baseColor.blended(withFraction: 0.16, of: .black) ?? baseColor
+			} else {
+				fillColor = baseColor
+			}
+			circleLayer.backgroundColor = fillColor.cgColor
 			let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 			circleLayer.shadowColor = isDark
 				? NSColor.black.cgColor
 				: DesignTokens.Colors.accentAction.cgColor
 		}
-		updateHoverElevation(animated: false)
+		updateHoverElevation(animated: animatedElevation)
 	}
 
 	func setOpen(_ open: Bool, animated: Bool) {
@@ -667,10 +643,28 @@ private final class MagicPlusFABButton: NSButton {
 
 	private func updateHoverElevation(animated: Bool) {
 		let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-		let targetOpacity: Float = isHovered ? (isDark ? 0.62 : 0.50) : (isDark ? 0.36 : 0.28)
-		let targetRadius: CGFloat = isHovered ? 16.0 : 9.0
-		let targetOffset = CGSize(width: 0, height: isHovered ? -6.0 : -3.0)
-		let scale: CGFloat = isHovered ? 1.05 : 1.0
+		let targetOpacity: Float
+		let targetRadius: CGFloat
+		let targetOffset: CGSize
+		let scale: CGFloat
+
+		if isPressed {
+			targetOpacity = isDark ? 0.30 : 0.22
+			targetRadius = 6.0
+			targetOffset = CGSize(width: 0, height: -2.0)
+			scale = 0.95
+		} else if isHovered {
+			targetOpacity = isDark ? 0.62 : 0.50
+			targetRadius = 16.0
+			targetOffset = CGSize(width: 0, height: -6.0)
+			scale = 1.05
+		} else {
+			targetOpacity = isDark ? 0.36 : 0.28
+			targetRadius = 9.0
+			targetOffset = CGSize(width: 0, height: -3.0)
+			scale = 1.0
+		}
+
 		let midX = bounds.midX
 		let midY = bounds.midY
 		var targetTransform = CATransform3DMakeTranslation(midX, midY, 0)
@@ -703,34 +697,32 @@ private final class MagicPlusFABButton: NSButton {
 
 // MARK: - Two-Line Magic Plus Menu Row (Matches Web Prototype `.magic-menu-item`)
 
-private final class MagicPlusMenuRowView: NSView {
+private final class MagicPlusMenuRowView: RillinkInteractiveButton {
 
 	private let onSelect: () -> Void
 	private let iconView = NSImageView()
 	private let titleLabel = NSTextField(labelWithString: "")
 	private let subtitleLabel = NSTextField(labelWithString: "")
-	private var trackingAreaRef: NSTrackingArea?
-	private var isPressed = false
-	private var isHovered = false {
-		didSet {
-			if isHovered != oldValue {
-				applyBackground(animated: true)
-			}
-		}
-	}
 
 	init(title: String, subtitle: String, symbol: String, tint: NSColor, onSelect: @escaping () -> Void) {
 		self.onSelect = onSelect
 		super.init(frame: .zero)
 
-		wantsLayer = true
+		self.title = ""
+		self.image = nil
+		focusRingShape = .roundedRect(8.0)
 		layer?.cornerRadius = 8.0
+		target = self
+		action = #selector(rowActivated(_:))
+		setAccessibilityRole(.button)
+		setAccessibilityLabel("\(title), \(subtitle)")
 
 		iconView.translatesAutoresizingMaskIntoConstraints = false
 		iconView.imageScaling = .scaleProportionallyDown
-		iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?
+		iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
 			.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15.0, weight: .regular))
 		iconView.contentTintColor = tint
+		iconView.setAccessibilityElement(false)
 		addSubview(iconView)
 
 		titleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -739,6 +731,7 @@ private final class MagicPlusMenuRowView: NSView {
 		titleLabel.textColor = DesignTokens.Colors.textPrimary
 		titleLabel.lineBreakMode = .byTruncatingTail
 		titleLabel.isSelectable = false
+		titleLabel.setAccessibilityElement(false)
 		addSubview(titleLabel)
 
 		subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -747,6 +740,7 @@ private final class MagicPlusMenuRowView: NSView {
 		subtitleLabel.textColor = DesignTokens.Colors.textMetadata
 		subtitleLabel.lineBreakMode = .byTruncatingTail
 		subtitleLabel.isSelectable = false
+		subtitleLabel.setAccessibilityElement(false)
 		addSubview(subtitleLabel)
 
 		NSLayoutConstraint.activate([
@@ -764,78 +758,39 @@ private final class MagicPlusMenuRowView: NSView {
 			subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1.5)
 		])
 
-		applyBackground(animated: false)
+		visualStateDidChange(animated: false)
 	}
 
 	required init?(coder: NSCoder) {
 		fatalError("init(coder:) has not been implemented")
 	}
 
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
-		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
-	override func resetCursorRects() {
-		addCursorRect(bounds, cursor: .pointingHand)
-	}
-
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
-	}
-
 	override func hitTest(_ point: NSPoint) -> NSView? {
 		bounds.contains(convert(point, from: superview)) ? self : nil
 	}
 
-	override func mouseDown(with event: NSEvent) {
-		setPressed(true)
-	}
-
-	override func mouseDragged(with event: NSEvent) {
-		setPressed(bounds.contains(convert(event.locationInWindow, from: nil)))
-	}
-
-	override func mouseUp(with event: NSEvent) {
-		setPressed(false)
-		guard window != nil, !isHiddenOrHasHiddenAncestor, bounds.contains(convert(event.locationInWindow, from: nil)) else {
+	@objc private func rowActivated(_ sender: Any?) {
+		guard window != nil, !isHiddenOrHasHiddenAncestor else {
 			return
 		}
 		onSelect()
 	}
 
-	private func setPressed(_ pressed: Bool) {
-		guard isPressed != pressed else {
-			return
-		}
-		isPressed = pressed
-		applyBackground(animated: false)
+	override func accessibilityPerformPress() -> Bool {
+		rowActivated(nil)
+		return true
 	}
 
-	override func viewDidChangeEffectiveAppearance() {
-		super.viewDidChangeEffectiveAppearance()
-		applyBackground(animated: false)
-	}
-
-	private func applyBackground(animated: Bool) {
+	override func visualStateDidChange(animated: Bool) {
 		effectiveAppearance.performAsCurrentDrawingAppearance {
-			let bg = (isHovered || isPressed) ? DesignTokens.Colors.surfaceHover.cgColor : NSColor.clear.cgColor
+			let bg: CGColor
+			if isPressed {
+				bg = DesignTokens.Colors.surfaceSelection.cgColor
+			} else if isHovered {
+				bg = DesignTokens.Colors.surfaceHover.cgColor
+			} else {
+				bg = NSColor.clear.cgColor
+			}
 			Motion.animateHoverLayer(layer, backgroundColor: bg, animated: animated)
 		}
 	}

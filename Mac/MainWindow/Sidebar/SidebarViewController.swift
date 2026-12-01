@@ -1343,46 +1343,31 @@ private final class SidebarTopBarView: NSView {
 	}
 }
 
-private final class SidebarQuietIconButton: NSButton {
+private final class SidebarQuietIconButton: RillinkInteractiveButton {
 
-	private var trackingAreaRef: NSTrackingArea?
-	private var isHovered = false {
-		didSet {
-			if isHovered != oldValue {
-				effectiveAppearance.performAsCurrentDrawingAppearance {
-					let bg = isHovered ? DesignTokens.Colors.surfaceHover.cgColor : NSColor.clear.cgColor
-					Motion.animateHoverLayer(layer, backgroundColor: bg, animated: true)
-				}
+	override init(frame frameRect: NSRect) {
+		super.init(frame: frameRect)
+		focusRingShape = .roundedRect(6.0)
+		layer?.cornerRadius = 6.0
+	}
+
+	required init?(coder: NSCoder) {
+		super.init(coder: coder)
+		focusRingShape = .roundedRect(6.0)
+		layer?.cornerRadius = 6.0
+	}
+
+	override func visualStateDidChange(animated: Bool) {
+		effectiveAppearance.performAsCurrentDrawingAppearance {
+			let bg: CGColor
+			if isPressed && isEnabled {
+				bg = DesignTokens.Colors.surfaceSelection.cgColor
+			} else if isHovered && isEnabled {
+				bg = DesignTokens.Colors.surfaceHover.cgColor
+			} else {
+				bg = NSColor.clear.cgColor
 			}
+			Motion.animateHoverLayer(layer, backgroundColor: bg, animated: animated)
 		}
-	}
-
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
-		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
-	override func resetCursorRects() {
-		addCursorRect(bounds, cursor: .pointingHand)
-	}
-
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
 	}
 }

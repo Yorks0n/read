@@ -52,7 +52,17 @@ final class PreferencesWindow: NSPanel {
 		false
 	}
 
+	override func sendEvent(_ event: NSEvent) {
+		if event.type == .leftMouseDown {
+			RillinkFocusManager.clearNonTextKeyboardFocusIfNeeded(in: self)
+		}
+		super.sendEvent(event)
+	}
+
 	override func cancelOperation(_ sender: Any?) {
+		if RillinkDropdownPresenter.shared.dismiss(ifPresentedIn: self) {
+			return
+		}
 		(windowController as? PreferencesWindowController)?.dismissAnimated()
 	}
 }
@@ -211,15 +221,20 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 		window.standardWindowButton(.zoomButton)?.isEnabled = false
 		window.hasShadow = false
 		window.backgroundColor = DesignTokens.Colors.surfaceCanvas
+		window.autorecalculatesKeyViewLoop = true
+		window.initialFirstResponder = nil
 
 		headerView.translatesAutoresizingMaskIntoConstraints = false
 		headerView.configure(
 			tabs: tabSpecs.map { ($0.identifier, $0.name, $0.symbolName) },
-			onSelectTab: { [weak self] identifier in
+			onSelectTab: { [weak self] identifier, fromKeyboard in
 				guard let self, let spec = self.tabSpec(for: identifier) else {
 					return
 				}
-				self.switchToView(for: spec, animated: true)
+				self.switchToView(for: spec, animated: true, preserveKeyboardFocusOnTab: fromKeyboard)
+			},
+			onFocusContent: { [weak self] in
+				self?.focusFirstControlInActivePanel()
 			}
 		)
 
@@ -250,12 +265,15 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 		}
 
 		configureWindowChrome(window)
+		RillinkDropdownPresenter.shared.dismiss(animated: false)
 
 		if window.isVisible && !isDismissing {
 			window.makeKeyAndOrderFront(sender)
 			return
 		}
 		isDismissing = false
+		window.makeFirstResponder(nil)
+		headerView.resetTransientPointerStates()
 
 		let targetHost = resolveHostWindow(excluding: window)
 		detachBackdropImmediate()
@@ -303,6 +321,7 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 			window.makeKeyAndOrderFront(sender)
 		}
 
+		window.recalculateKeyViewLoop()
 		installEscapeKeyMonitor()
 	}
 
@@ -313,6 +332,9 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 		}
 		isDismissing = true
 		removeEscapeKeyMonitor()
+		RillinkDropdownPresenter.shared.dismiss(animated: false)
+		window.makeFirstResponder(nil)
+		headerView.resetTransientPointerStates()
 
 		let finishDismiss = { [weak self] in
 			guard let self else {
@@ -369,8 +391,22 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
 	func windowWillClose(_ notification: Notification) {
 		removeEscapeKeyMonitor()
+		RillinkDropdownPresenter.shared.dismiss(animated: false)
+		window?.makeFirstResponder(nil)
+		headerView.resetTransientPointerStates()
 		detachBackdropImmediate()
 		isDismissing = false
+	}
+
+	func windowDidResignKey(_ notification: Notification) {
+		if let window {
+			_ = RillinkDropdownPresenter.shared.dismiss(ifPresentedIn: window)
+		}
+		headerView.resetTransientPointerStates()
+	}
+
+	func windowDidBecomeKey(_ notification: Notification) {
+		window?.recalculateKeyViewLoop()
 	}
 }
 
@@ -401,16 +437,23 @@ private extension PreferencesWindowController {
 		tabSpecs.first { $0.identifier == identifier }
 	}
 
-	func switchToView(for spec: PreferencesTabSpec, animated: Bool) {
+	func switchToView(for spec: PreferencesTabSpec, animated: Bool, preserveKeyboardFocusOnTab: Bool = false) {
 		guard let window else {
 			return
 		}
 
+		_ = RillinkDropdownPresenter.shared.dismiss(ifPresentedIn: window)
+
 		let newViewController = viewController(for: spec)
 		let newView = newViewController.view
 		if newView === currentPanelView {
+			if preserveKeyboardFocusOnTab {
+				headerView.focusTab(spec.identifier, in: window)
+			}
 			return
 		}
+
+		let shouldKeepFocusOnTab = preserveKeyboardFocusOnTab || headerView.containsFirstResponder(window.firstResponder)
 
 		window.title = spec.name
 		selectedTabIdentifier = spec.identifier
@@ -419,6 +462,11 @@ private extension PreferencesWindowController {
 
 		if animated && !Motion.reduceMotion {
 			Motion.crossfade(panelContainerView, duration: 0.15)
+		}
+
+		// End any editing / stale focus in the outgoing settings page before detaching it.
+		if !shouldKeepFocusOnTab {
+			window.makeFirstResponder(nil)
 		}
 
 		currentPanelView?.removeFromSuperview()
@@ -433,7 +481,40 @@ private extension PreferencesWindowController {
 			newView.trailingAnchor.constraint(equalTo: panelContainerView.trailingAnchor)
 		])
 
-		window.makeFirstResponder(newView)
+		// Rebuild the native AppKit key-view loop for the newly installed page.
+		// Never call `window.makeFirstResponder(newView)` here — forcing NSHostingView to become
+		// first responder causes SwiftUI to immediately paint an unwanted focus ring on a random control.
+		window.recalculateKeyViewLoop()
+		if shouldKeepFocusOnTab {
+			headerView.focusTab(spec.identifier, in: window)
+		} else {
+			window.makeFirstResponder(nil)
+		}
+	}
+
+	func focusFirstControlInActivePanel() {
+		guard let window, let panelView = currentPanelView else {
+			return
+		}
+		window.recalculateKeyViewLoop()
+		if let firstKeyView = firstFocusableDescendant(in: panelView) {
+			window.makeFirstResponder(firstKeyView)
+		}
+	}
+
+	func firstFocusableDescendant(in view: NSView) -> NSView? {
+		guard !view.isHidden else {
+			return nil
+		}
+		if view.canBecomeKeyView {
+			return view
+		}
+		for subview in view.subviews {
+			if let match = firstFocusableDescendant(in: subview) {
+				return match
+			}
+		}
+		return nil
 	}
 
 	func viewController(for spec: PreferencesTabSpec) -> NSViewController {
@@ -560,6 +641,7 @@ private extension PreferencesWindowController {
 				  let window = self.window,
 				  window.isVisible,
 				  !self.isDismissing,
+				  !RillinkDropdownPresenter.shared.isShowing,
 				  (event.window === window || event.window === self.hostWindow),
 				  event.keyCode == 53,
 				  window.attachedSheet == nil,
@@ -760,7 +842,10 @@ private final class SettingsHeaderView: NSView {
 	private let titleLabel = NSTextField(labelWithString: "")
 	private let tabStack = NSStackView()
 	private let bottomHairline = DynamicSurfaceView(color: DesignTokens.Colors.borderHairline)
+	private var orderedTabIdentifiers = [String]()
 	private var tabButtons = [String: SettingsHeaderTabButton]()
+	private var onSelectTabHandler: ((String, Bool) -> Void)?
+	private var onFocusContentHandler: (() -> Void)?
 
 	override init(frame frameRect: NSRect) {
 		super.init(frame: frameRect)
@@ -824,20 +909,36 @@ private final class SettingsHeaderView: NSView {
 		])
 	}
 
-	func configure(tabs: [(id: String, title: String, symbol: String)], onSelectTab: @escaping (String) -> Void) {
+	func configure(
+		tabs: [(id: String, title: String, symbol: String)],
+		onSelectTab: @escaping (String, Bool) -> Void,
+		onFocusContent: @escaping () -> Void
+	) {
 		for existing in tabStack.arrangedSubviews {
 			tabStack.removeArrangedSubview(existing)
 			existing.removeFromSuperview()
 		}
 		tabButtons.removeAll()
+		orderedTabIdentifiers.removeAll()
+		onSelectTabHandler = onSelectTab
+		onFocusContentHandler = onFocusContent
 
 		for tab in tabs {
 			let button = SettingsHeaderTabButton(identifier: tab.id, title: tab.title, symbolName: tab.symbol)
 			button.translatesAutoresizingMaskIntoConstraints = false
-			button.onClick = onSelectTab
+			button.onActivate = { [weak self] id, fromKeyboard in
+				self?.onSelectTabHandler?(id, fromKeyboard)
+			}
+			button.onMoveFocus = { [weak self] id, delta in
+				self?.moveTabSelection(from: id, delta: delta)
+			}
+			button.onFocusContent = { [weak self] in
+				self?.onFocusContentHandler?()
+			}
 			button.heightAnchor.constraint(equalToConstant: 52).isActive = true
 			tabStack.addArrangedSubview(button)
 			tabButtons[tab.id] = button
+			orderedTabIdentifiers.append(tab.id)
 		}
 	}
 
@@ -850,6 +951,36 @@ private final class SettingsHeaderView: NSView {
 			button.setSelected(id == identifier, animated: animated)
 		}
 	}
+
+	func focusTab(_ identifier: String, in window: NSWindow) {
+		guard let button = tabButtons[identifier] else {
+			return
+		}
+		window.makeFirstResponder(button)
+	}
+
+	func containsFirstResponder(_ responder: NSResponder?) -> Bool {
+		guard let responder else {
+			return false
+		}
+		return tabButtons.values.contains { $0 === responder }
+	}
+
+	func resetTransientPointerStates() {
+		for button in tabButtons.values {
+			button.resetTransientPointerStates(animated: false)
+		}
+	}
+
+	private func moveTabSelection(from identifier: String, delta: Int) {
+		guard let currentIndex = orderedTabIdentifiers.firstIndex(of: identifier), !orderedTabIdentifiers.isEmpty else {
+			return
+		}
+		let count = orderedTabIdentifiers.count
+		let nextIndex = (currentIndex + delta + count) % count
+		let nextIdentifier = orderedTabIdentifiers[nextIndex]
+		onSelectTabHandler?(nextIdentifier, true)
+	}
 }
 
 private final class SettingsHeaderDragView: NSView {
@@ -858,25 +989,21 @@ private final class SettingsHeaderDragView: NSView {
 	}
 }
 
-/// Prototype `.settings-tab`: spacious rounded pill (`8pt` radius), icon + label cleanly centered.
-private final class SettingsHeaderTabButton: NSView {
+/// Prototype `.settings-tab`: spacious rounded pill (`8pt` radius), icon + label cleanly centered,
+/// native macOS focus ring, full keyboard navigation, and accessibility support.
+private final class SettingsHeaderTabButton: RillinkInteractiveButton {
 
 	let tabIdentifier: String
-	var onClick: ((String) -> Void)?
+	var onActivate: ((String, Bool) -> Void)?
+	var onMoveFocus: ((String, Int) -> Void)?
+	var onFocusContent: (() -> Void)?
 
 	private var isTabSelected = false
-	private var isHovered = false {
-		didSet {
-			if isHovered != oldValue {
-				updateVisualState(animated: true)
-			}
-		}
-	}
+	private var isTrackingMouseActivation = false
 
 	private let pillLayer = CALayer()
 	private let iconView = NSImageView()
 	private let titleLabel = NSTextField(labelWithString: "")
-	private var trackingAreaRef: NSTrackingArea?
 
 	init(identifier: String, title: String, symbolName: String) {
 		self.tabIdentifier = identifier
@@ -889,7 +1016,14 @@ private final class SettingsHeaderTabButton: NSView {
 	}
 
 	private func commonInit(title: String, symbolName: String) {
-		wantsLayer = true
+		self.title = ""
+		self.image = nil
+		focusRingShape = .roundedRect(8.0)
+		target = self
+		action = #selector(handleAction(_:))
+
+		setAccessibilityRole(.radioButton)
+		setAccessibilityLabel(title)
 
 		pillLayer.cornerRadius = 8.0
 		pillLayer.masksToBounds = true
@@ -897,8 +1031,9 @@ private final class SettingsHeaderTabButton: NSView {
 
 		iconView.translatesAutoresizingMaskIntoConstraints = false
 		iconView.imageScaling = .scaleProportionallyDown
-		iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: title)?
+		iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
 			.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16.5, weight: .regular))
+		iconView.setAccessibilityElement(false)
 		addSubview(iconView)
 
 		titleLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -907,6 +1042,7 @@ private final class SettingsHeaderTabButton: NSView {
 		titleLabel.alignment = .center
 		titleLabel.lineBreakMode = .byTruncatingTail
 		titleLabel.isSelectable = false
+		titleLabel.setAccessibilityElement(false)
 		addSubview(titleLabel)
 
 		NSLayoutConstraint.activate([
@@ -921,7 +1057,7 @@ private final class SettingsHeaderTabButton: NSView {
 			titleLabel.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -6)
 		])
 
-		updateVisualState(animated: false)
+		visualStateDidChange(animated: false)
 	}
 
 	func setSelected(_ selected: Bool, animated: Bool) {
@@ -929,7 +1065,8 @@ private final class SettingsHeaderTabButton: NSView {
 			return
 		}
 		isTabSelected = selected
-		updateVisualState(animated: animated)
+		visualStateDidChange(animated: animated)
+		NSAccessibility.post(element: self, notification: .valueChanged)
 	}
 
 	override func layout() {
@@ -940,63 +1077,76 @@ private final class SettingsHeaderTabButton: NSView {
 		CATransaction.commit()
 	}
 
-	override func viewDidChangeEffectiveAppearance() {
-		super.viewDidChangeEffectiveAppearance()
-		updateVisualState(animated: false)
-	}
-
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
+	override func mouseDown(with event: NSEvent) {
+		isTrackingMouseActivation = true
+		defer {
+			isTrackingMouseActivation = false
 		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
+		super.mouseDown(with: event)
 	}
 
-	override func resetCursorRects() {
-		addCursorRect(bounds, cursor: .pointingHand)
-	}
-
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
-	}
-
-	override func mouseUp(with event: NSEvent) {
-		let pt = convert(event.locationInWindow, from: nil)
-		if bounds.contains(pt) {
-			onClick?(tabIdentifier)
+	override func keyDown(with event: NSEvent) {
+		switch event.keyCode {
+		case 123: // Left arrow
+			onMoveFocus?(tabIdentifier, -1)
+		case 124: // Right arrow
+			onMoveFocus?(tabIdentifier, 1)
+		case 125: // Down arrow
+			onFocusContent?()
+		case 36, 76: // Return / Enter
+			onActivate?(tabIdentifier, true)
+		default:
+			super.keyDown(with: event)
 		}
 	}
 
-	private func updateVisualState(animated: Bool) {
-		let bgColor: NSColor
+	@objc private func handleAction(_ sender: Any?) {
+		let fromKeyboard = !isTrackingMouseActivation
+		onActivate?(tabIdentifier, fromKeyboard)
+	}
+
+	override func accessibilityRole() -> NSAccessibility.Role? {
+		.radioButton
+	}
+
+	override func accessibilityValue() -> Any? {
+		NSNumber(value: isTabSelected)
+	}
+
+	override func accessibilityPerformPress() -> Bool {
+		onActivate?(tabIdentifier, isKeyboardFocused)
+		return true
+	}
+
+	override func visualStateDidChange(animated: Bool) {
+		let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+
+		let tintColor: NSColor
 		if isTabSelected {
-			bgColor = DesignTokens.Colors.surfaceSelection
-		} else if isHovered {
-			bgColor = DesignTokens.Colors.surfaceHover
+			tintColor = DesignTokens.Colors.accentAction
+		} else if isPressed || isHovered {
+			tintColor = DesignTokens.Colors.textPrimary
 		} else {
-			bgColor = .clear
+			tintColor = DesignTokens.Colors.textMetadata
 		}
 
-		let tintColor = isTabSelected ? DesignTokens.Colors.accentAction : (isHovered ? DesignTokens.Colors.textPrimary : DesignTokens.Colors.textMetadata)
 		iconView.contentTintColor = tintColor
 		titleLabel.textColor = tintColor
 		titleLabel.font = NSFont.systemFont(ofSize: 11, weight: isTabSelected ? .semibold : .medium)
 
 		effectiveAppearance.performAsCurrentDrawingAppearance {
+			let bgColor: NSColor
+			if isPressed {
+				bgColor = isTabSelected
+					? DesignTokens.Colors.surfaceSelection.blended(withFraction: isDark ? 0.14 : 0.08, of: isDark ? .white : .black) ?? DesignTokens.Colors.surfaceSelection
+					: DesignTokens.Colors.surfaceSelection
+			} else if isTabSelected {
+				bgColor = DesignTokens.Colors.surfaceSelection
+			} else if isHovered {
+				bgColor = DesignTokens.Colors.surfaceHover
+			} else {
+				bgColor = .clear
+			}
 			Motion.animateHoverLayer(
 				pillLayer,
 				backgroundColor: bgColor.cgColor,

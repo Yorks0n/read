@@ -16,6 +16,17 @@ import RSWeb
 
 // MARK: - Unified Rillink Settings Controls
 
+private struct RillinkSettingsRowLabelKey: EnvironmentKey {
+	static let defaultValue: String = ""
+}
+
+private extension EnvironmentValues {
+	var rillinkSettingsRowLabel: String {
+		get { self[RillinkSettingsRowLabelKey.self] }
+		set { self[RillinkSettingsRowLabelKey.self] = newValue }
+	}
+}
+
 /// Unified Rillink quiet dropdown control for SwiftUI Settings forms, backed by `RillinkDropdownPresenter`.
 struct RillinkSettingsDropdown<Selection: Hashable>: View {
 
@@ -36,17 +47,35 @@ struct RillinkSettingsDropdown<Selection: Hashable>: View {
 	let label: String
 	@Binding var selection: Selection
 	let options: [Option]
+	let accessibilityLabelOverride: String?
 
+	@Environment(\.rillinkSettingsRowLabel) private var rowAccessibilityLabel
 	@State private var isOpen = false
 
-	init(label: String = "", selection: Binding<Selection>, options: [Option]) {
+	init(
+		label: String = "",
+		selection: Binding<Selection>,
+		options: [Option],
+		accessibilityLabel: String? = nil
+	) {
 		self.label = label
 		self._selection = selection
 		self.options = options
+		self.accessibilityLabelOverride = accessibilityLabel
 	}
 
 	private var currentTitle: String {
 		options.first(where: { $0.value == selection })?.title ?? ""
+	}
+
+	private var resolvedAccessibilityLabel: String {
+		if let accessibilityLabelOverride, !accessibilityLabelOverride.isEmpty {
+			return accessibilityLabelOverride
+		}
+		if !label.isEmpty {
+			return label
+		}
+		return rowAccessibilityLabel
 	}
 
 	var body: some View {
@@ -64,8 +93,9 @@ struct RillinkSettingsDropdown<Selection: Hashable>: View {
 	private var dropdownControl: some View {
 		RillinkDropdownAnchorRepresentable(
 			title: currentTitle,
+			accessibilityLabel: resolvedAccessibilityLabel,
 			isOpen: $isOpen,
-			onTrigger: { anchorView in
+			onTrigger: { anchorView, fromKeyboard in
 				var items = [RillinkDropdownItem]()
 				for opt in options {
 					if opt.isSeparatorBefore {
@@ -86,7 +116,8 @@ struct RillinkSettingsDropdown<Selection: Hashable>: View {
 					items: items,
 					relativeTo: anchorView,
 					alignTrailing: true,
-					minWidth: max(180, anchorView.bounds.width)
+					minWidth: max(180, anchorView.bounds.width),
+					initialKeyboardFocus: fromKeyboard
 				) {
 					isOpen = false
 				}
@@ -98,43 +129,33 @@ struct RillinkSettingsDropdown<Selection: Hashable>: View {
 
 private struct RillinkDropdownAnchorRepresentable: NSViewRepresentable {
 	let title: String
+	let accessibilityLabel: String
 	@Binding var isOpen: Bool
-	let onTrigger: (NSView) -> Void
+	let onTrigger: (NSView, Bool) -> Void
 
 	func makeNSView(context: Context) -> RillinkDropdownTriggerButton {
 		let button = RillinkDropdownTriggerButton()
-		button.onClick = { view in
-			onTrigger(view)
-		}
+		button.onTrigger = onTrigger
+		button.update(title: title, accessibilityLabel: accessibilityLabel, isOpen: isOpen)
 		return button
 	}
 
 	func updateNSView(_ nsView: RillinkDropdownTriggerButton, context: Context) {
-		nsView.update(title: title, isOpen: isOpen)
-		nsView.onClick = { view in
-			onTrigger(view)
-		}
+		nsView.update(title: title, accessibilityLabel: accessibilityLabel, isOpen: isOpen)
+		nsView.onTrigger = onTrigger
 	}
 }
 
-private final class RillinkDropdownTriggerButton: NSView {
+private final class RillinkDropdownTriggerButton: RillinkInteractiveButton {
 
-	var onClick: ((NSView) -> Void)?
+	var onTrigger: ((NSView, Bool) -> Void)?
 
 	private let titleLabel = NSTextField(labelWithString: "")
 	private let chevronView = NSImageView()
-	private var trackingAreaRef: NSTrackingArea?
-	private var isHovered = false {
-		didSet {
-			if isHovered != oldValue {
-				applyStyle()
-			}
-		}
-	}
 	private var isOpen = false {
 		didSet {
 			if isOpen != oldValue {
-				applyStyle()
+				visualStateDidChange(animated: true)
 			}
 		}
 	}
@@ -163,7 +184,13 @@ private final class RillinkDropdownTriggerButton: NSView {
 	}
 
 	private func commonInit() {
-		wantsLayer = true
+		title = ""
+		image = nil
+		focusRingShape = .roundedRect(7.0)
+		target = self
+		action = #selector(handleKeyboardAction(_:))
+		setAccessibilityRole(.popUpButton)
+
 		layer?.cornerRadius = 7.0
 		layer?.borderWidth = 1.0
 
@@ -171,11 +198,13 @@ private final class RillinkDropdownTriggerButton: NSView {
 		titleLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
 		titleLabel.lineBreakMode = .byTruncatingTail
 		titleLabel.isSelectable = false
+		titleLabel.setAccessibilityElement(false)
 		addSubview(titleLabel)
 
 		chevronView.translatesAutoresizingMaskIntoConstraints = false
 		chevronView.image = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
 			.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9.0, weight: .semibold))
+		chevronView.setAccessibilityElement(false)
 		addSubview(chevronView)
 
 		NSLayoutConstraint.activate([
@@ -190,101 +219,326 @@ private final class RillinkDropdownTriggerButton: NSView {
 			chevronView.heightAnchor.constraint(equalToConstant: 11)
 		])
 
-		applyStyle(animated: false)
+		visualStateDidChange(animated: false)
 	}
 
-	func update(title: String, isOpen: Bool) {
+	func update(title: String, accessibilityLabel: String, isOpen: Bool) {
 		if titleLabel.stringValue != title {
 			titleLabel.stringValue = title
 			invalidateIntrinsicContentSize()
+			NSAccessibility.post(element: self, notification: .valueChanged)
 		}
+		setAccessibilityLabel(accessibilityLabel.isEmpty ? title : accessibilityLabel)
 		self.isOpen = isOpen
 	}
 
-	override func viewDidChangeEffectiveAppearance() {
-		super.viewDidChangeEffectiveAppearance()
-		applyStyle(animated: false)
-	}
-
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
-		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
-	override func resetCursorRects() {
-		addCursorRect(bounds, cursor: .pointingHand)
-	}
-
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
-	}
-
 	override func mouseDown(with event: NSEvent) {
-		onClick?(self)
+		RillinkFocusManager.clearNonTextKeyboardFocusIfNeeded(in: window)
+		guard isEnabled else {
+			return
+		}
+		setPressedState(true)
+		onTrigger?(self, false)
+		setPressedState(false)
 	}
 
-	private func applyStyle(animated: Bool = true) {
+	override func keyDown(with event: NSEvent) {
+		switch event.keyCode {
+		case 49, 36, 76, 125, 126: // Space, Return, Enter, Down Arrow, Up Arrow
+			guard isEnabled else {
+				return
+			}
+			onTrigger?(self, true)
+		default:
+			super.keyDown(with: event)
+		}
+	}
+
+	@objc private func handleKeyboardAction(_ sender: Any?) {
+		guard isEnabled else {
+			return
+		}
+		onTrigger?(self, true)
+	}
+
+	override func accessibilityRole() -> NSAccessibility.Role? {
+		.popUpButton
+	}
+
+	override func accessibilityValue() -> Any? {
+		titleLabel.stringValue
+	}
+
+	override func accessibilityPerformPress() -> Bool {
+		guard isEnabled else {
+			return false
+		}
+		onTrigger?(self, isKeyboardFocused)
+		return true
+	}
+
+	override func accessibilityPerformShowMenu() -> Bool {
+		accessibilityPerformPress()
+	}
+
+	override func visualStateDidChange(animated: Bool) {
 		titleLabel.textColor = DesignTokens.Colors.textPrimary
-		chevronView.contentTintColor = DesignTokens.Colors.textMetadata
+		chevronView.contentTintColor = (isHovered || isOpen || isPressed)
+			? DesignTokens.Colors.textSecondary
+			: DesignTokens.Colors.textMetadata
+
 		effectiveAppearance.performAsCurrentDrawingAppearance {
-			let bg = (isHovered || isOpen) ? DesignTokens.Colors.surfaceHover.cgColor : DesignTokens.Colors.surfaceCanvas.cgColor
-			let border = (isHovered || isOpen) ? DesignTokens.Colors.borderPopover.cgColor : DesignTokens.Colors.borderHairline.cgColor
+			let bg: CGColor
+			let border: CGColor
+			if isPressed || isOpen {
+				bg = DesignTokens.Colors.surfaceSelection.cgColor
+				border = DesignTokens.Colors.borderPopover.cgColor
+			} else if isHovered {
+				bg = DesignTokens.Colors.surfaceHover.cgColor
+				border = DesignTokens.Colors.borderPopover.cgColor
+			} else {
+				bg = DesignTokens.Colors.surfaceCanvas.cgColor
+				border = DesignTokens.Colors.borderHairline.cgColor
+			}
 			Motion.animateHoverLayer(layer, backgroundColor: bg, borderColor: border, animated: animated)
 		}
 	}
 }
 
-/// Clean prototype-matched pill switch (`36x20`, smooth ease-out thumb slide).
+/// Clean prototype-matched pill switch (`36x20`) backed by native AppKit focus management:
+/// exact capsule Focus Ring following system Accent Color & Light/Dark Mode, zero focus ring on mouse click,
+/// distinct Normal / Hover / Pressed / On / Off / Disabled states, and full Switch Accessibility.
 private struct RillinkToggleSwitch: View {
 	@Binding var isOn: Bool
 	var disabled: Bool = false
+	var accessibilityLabel: String? = nil
+
+	@Environment(\.rillinkSettingsRowLabel) private var rowAccessibilityLabel
+
+	private var resolvedAccessibilityLabel: String {
+		if let accessibilityLabel, !accessibilityLabel.isEmpty {
+			return accessibilityLabel
+		}
+		return rowAccessibilityLabel
+	}
 
 	var body: some View {
-		Button {
-			guard !disabled else {
-				return
-			}
-			withAnimation(.easeOut(duration: 0.18)) {
-				isOn.toggle()
-			}
-		} label: {
-			ZStack(alignment: isOn ? .trailing : .leading) {
-				Capsule(style: .continuous)
-					.fill(isOn ? Color(nsColor: DesignTokens.Colors.accentAction) : Color(nsColor: DesignTokens.Colors.surfaceSelection))
-					.frame(width: 36, height: 20)
+		RillinkToggleSwitchRepresentable(
+			isOn: $isOn,
+			isDisabled: disabled,
+			accessibilityLabel: resolvedAccessibilityLabel
+		)
+		.frame(width: 36, height: 20)
+		.fixedSize()
+	}
+}
 
-				Circle()
-					.fill(Color.white)
-					.shadow(color: Color.black.opacity(0.20), radius: 1.5, x: 0, y: 1)
-					.frame(width: 16, height: 16)
-					.padding(2)
-			}
+private struct RillinkToggleSwitchRepresentable: NSViewRepresentable {
+	@Binding var isOn: Bool
+	let isDisabled: Bool
+	let accessibilityLabel: String
+
+	func makeNSView(context: Context) -> RillinkToggleControl {
+		let control = RillinkToggleControl()
+		control.onToggle = { newValue in
+			isOn = newValue
 		}
-		.buttonStyle(.plain)
-		.opacity(disabled ? 0.5 : 1.0)
-		.onHover { inside in
-			if inside && !disabled {
-				NSCursor.pointingHand.push()
+		control.update(isOn: isOn, isEnabled: !isDisabled, accessibilityLabel: accessibilityLabel, animated: false)
+		return control
+	}
+
+	func updateNSView(_ nsView: RillinkToggleControl, context: Context) {
+		nsView.onToggle = { newValue in
+			isOn = newValue
+		}
+		nsView.update(isOn: isOn, isEnabled: !isDisabled, accessibilityLabel: accessibilityLabel, animated: true)
+	}
+}
+
+final class RillinkToggleControl: RillinkInteractiveButton {
+
+	var onToggle: ((Bool) -> Void)?
+
+	private(set) var isOn: Bool = false
+	private let trackLayer = CALayer()
+	private let thumbLayer = CALayer()
+
+	private static let trackWidth: CGFloat = 36.0
+	private static let trackHeight: CGFloat = 20.0
+	private static let thumbInset: CGFloat = 2.0
+	private static let thumbDiameter: CGFloat = 16.0
+	private static let thumbPressedWidth: CGFloat = 20.0
+
+	override init(frame frameRect: NSRect) {
+		super.init(frame: frameRect)
+		commonInit()
+	}
+
+	required init?(coder: NSCoder) {
+		super.init(coder: coder)
+		commonInit()
+	}
+
+	override var intrinsicContentSize: NSSize {
+		NSSize(width: Self.trackWidth, height: Self.trackHeight)
+	}
+
+	private func commonInit() {
+		title = ""
+		image = nil
+		focusRingShape = .capsule
+		target = self
+		action = #selector(toggleAction(_:))
+		setAccessibilityRole(.checkBox)
+		setAccessibilitySubrole(.switch)
+
+		trackLayer.cornerRadius = Self.trackHeight / 2.0
+		trackLayer.borderWidth = 0.5
+		trackLayer.masksToBounds = true
+		layer?.addSublayer(trackLayer)
+
+		thumbLayer.backgroundColor = NSColor.white.cgColor
+		thumbLayer.cornerRadius = Self.thumbDiameter / 2.0
+		thumbLayer.shadowColor = NSColor.black.cgColor
+		thumbLayer.shadowOpacity = 0.22
+		thumbLayer.shadowRadius = 1.5
+		thumbLayer.shadowOffset = CGSize(width: 0, height: -1)
+		layer?.addSublayer(thumbLayer)
+
+		layoutLayers(animated: false)
+		visualStateDidChange(animated: false)
+	}
+
+	func update(isOn: Bool, isEnabled: Bool, accessibilityLabel: String, animated: Bool) {
+		let stateChanged = self.isOn != isOn
+		self.isOn = isOn
+		if self.isEnabled != isEnabled {
+			self.isEnabled = isEnabled
+		}
+		setAccessibilityLabel(accessibilityLabel)
+		alphaValue = isEnabled ? 1.0 : 0.5
+		if stateChanged {
+			layoutLayers(animated: animated)
+			visualStateDidChange(animated: animated)
+			NSAccessibility.post(element: self, notification: .valueChanged)
+		} else {
+			visualStateDidChange(animated: false)
+		}
+	}
+
+	override func layout() {
+		super.layout()
+		layoutLayers(animated: false)
+	}
+
+	@objc private func toggleAction(_ sender: Any?) {
+		guard isEnabled else {
+			return
+		}
+		isOn.toggle()
+		layoutLayers(animated: true)
+		visualStateDidChange(animated: true)
+		NSAccessibility.post(element: self, notification: .valueChanged)
+		onToggle?(isOn)
+	}
+
+	override func accessibilityRole() -> NSAccessibility.Role? {
+		.checkBox
+	}
+
+	override func accessibilitySubrole() -> NSAccessibility.Subrole? {
+		.switch
+	}
+
+	override func accessibilityValue() -> Any? {
+		NSNumber(value: isOn)
+	}
+
+	override func accessibilityPerformPress() -> Bool {
+		guard isEnabled else {
+			return false
+		}
+		toggleAction(nil)
+		return true
+	}
+
+	override func visualStateDidChange(animated: Bool) {
+		alphaValue = isEnabled ? 1.0 : 0.5
+		layoutLayers(animated: animated || isPressed)
+
+		let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+		effectiveAppearance.performAsCurrentDrawingAppearance {
+			let trackFill: NSColor
+			let trackBorder: NSColor
+
+			if isOn {
+				let base = DesignTokens.Colors.accentAction
+				if isPressed {
+					trackFill = base.blended(withFraction: 0.14, of: isDark ? .white : .black) ?? base
+				} else if isHovered {
+					trackFill = base.blended(withFraction: 0.07, of: isDark ? .white : .black) ?? base
+				} else {
+					trackFill = base
+				}
+				trackBorder = .clear
 			} else {
-				NSCursor.pop()
+				let base = DesignTokens.Colors.surfaceSelection
+				if isPressed {
+					trackFill = base.blended(withFraction: isDark ? 0.14 : 0.10, of: isDark ? .white : .black) ?? base
+					trackBorder = DesignTokens.Colors.borderPopover
+				} else if isHovered {
+					trackFill = base.blended(withFraction: isDark ? 0.07 : 0.05, of: isDark ? .white : .black) ?? base
+					trackBorder = DesignTokens.Colors.borderPopover
+				} else {
+					trackFill = base
+					trackBorder = DesignTokens.Colors.borderHairline
+				}
 			}
+
+			Motion.animateHoverLayer(
+				trackLayer,
+				backgroundColor: trackFill.cgColor,
+				borderColor: trackBorder.cgColor,
+				animated: animated,
+				duration: Motion.fast
+			)
 		}
+	}
+
+	private func layoutLayers(animated: Bool) {
+		let targetBounds = bounds.width > 0 ? bounds : NSRect(x: 0, y: 0, width: Self.trackWidth, height: Self.trackHeight)
+		let thumbWidth: CGFloat = (isPressed && isEnabled) ? Self.thumbPressedWidth : Self.thumbDiameter
+		let thumbX: CGFloat = isOn
+			? (targetBounds.width - Self.thumbInset - thumbWidth)
+			: Self.thumbInset
+		let thumbY: CGFloat = round((targetBounds.height - Self.thumbDiameter) / 2.0)
+		let targetThumbFrame = CGRect(x: thumbX, y: thumbY, width: thumbWidth, height: Self.thumbDiameter)
+
+		let dur = (animated && !Motion.reduceMotion) ? (isPressed ? 0.10 : 0.18) : 0.0
+		CATransaction.begin()
+		CATransaction.setDisableActions(true)
+		trackLayer.frame = targetBounds
+		trackLayer.cornerRadius = targetBounds.height / 2.0
+		if dur > 0 {
+			let frameAnim = CABasicAnimation(keyPath: "bounds")
+			frameAnim.fromValue = thumbLayer.presentation()?.bounds ?? thumbLayer.bounds
+			frameAnim.toValue = CGRect(origin: .zero, size: targetThumbFrame.size)
+			frameAnim.duration = dur
+			frameAnim.timingFunction = Motion.easeOut
+
+			let posAnim = CABasicAnimation(keyPath: "position")
+			let targetPos = CGPoint(x: targetThumbFrame.midX, y: targetThumbFrame.midY)
+			posAnim.fromValue = thumbLayer.presentation()?.position ?? thumbLayer.position
+			posAnim.toValue = targetPos
+			posAnim.duration = dur
+			posAnim.timingFunction = Motion.easeOut
+
+			thumbLayer.add(frameAnim, forKey: "rillink.toggle.thumbBounds")
+			thumbLayer.add(posAnim, forKey: "rillink.toggle.thumbPosition")
+		}
+		thumbLayer.frame = targetThumbFrame
+		thumbLayer.cornerRadius = Self.thumbDiameter / 2.0
+		CATransaction.commit()
 	}
 }
 
@@ -319,6 +573,7 @@ private struct RillinkSettingsRow<Control: View>: View {
 					.lineLimit(1)
 				Spacer(minLength: 12)
 				control()
+					.environment(\.rillinkSettingsRowLabel, title)
 			}
 			.frame(minHeight: 42)
 
@@ -331,37 +586,289 @@ private struct RillinkSettingsRow<Control: View>: View {
 	}
 }
 
+// MARK: - Native AppKit Settings Action Buttons (Exact Rounded Focus Ring, Hover/Pressed States)
+
+private enum RillinkSettingsButtonVariant: Equatable {
+	case ghost
+	case primary
+	case dangerGhost
+	case icon(symbolName: String)
+}
+
+private struct RillinkSettingsButtonRepresentable: NSViewRepresentable {
+	let title: String
+	let variant: RillinkSettingsButtonVariant
+	let isDisabled: Bool
+	let helpText: String?
+	let accessibilityLabel: String?
+	let action: () -> Void
+
+	func makeNSView(context: Context) -> RillinkSettingsButtonControl {
+		let control = RillinkSettingsButtonControl(variant: variant)
+		control.onPress = action
+		control.update(
+			title: title,
+			variant: variant,
+			isEnabled: !isDisabled,
+			helpText: helpText,
+			accessibilityLabel: accessibilityLabel
+		)
+		return control
+	}
+
+	func updateNSView(_ nsView: RillinkSettingsButtonControl, context: Context) {
+		nsView.onPress = action
+		nsView.update(
+			title: title,
+			variant: variant,
+			isEnabled: !isDisabled,
+			helpText: helpText,
+			accessibilityLabel: accessibilityLabel
+		)
+	}
+}
+
+private final class RillinkSettingsButtonControl: RillinkInteractiveButton {
+
+	var onPress: (() -> Void)?
+
+	private var variant: RillinkSettingsButtonVariant
+	private let labelView = NSTextField(labelWithString: "")
+	private let iconView = NSImageView()
+	private var horizontalPad: CGFloat {
+		switch variant {
+		case .ghost: 11.0
+		case .primary: 12.0
+		case .dangerGhost: 10.0
+		case .icon: 0.0
+		}
+	}
+	private var verticalPad: CGFloat {
+		switch variant {
+		case .ghost: 5.5
+		case .primary: 6.0
+		case .dangerGhost: 5.0
+		case .icon: 0.0
+		}
+	}
+
+	init(variant: RillinkSettingsButtonVariant) {
+		self.variant = variant
+		super.init(frame: .zero)
+		commonInit()
+	}
+
+	required init?(coder: NSCoder) {
+		self.variant = .ghost
+		super.init(coder: coder)
+		commonInit()
+	}
+
+	override var intrinsicContentSize: NSSize {
+		switch variant {
+		case .icon:
+			return NSSize(width: 24, height: 24)
+		case .ghost, .primary, .dangerGhost:
+			let textSize = labelView.intrinsicContentSize
+			return NSSize(
+				width: ceil(textSize.width + horizontalPad * 2.0),
+				height: ceil(textSize.height + verticalPad * 2.0)
+			)
+		}
+	}
+
+	private func commonInit() {
+		title = ""
+		image = nil
+		target = self
+		action = #selector(buttonPressed(_:))
+		setAccessibilityRole(.button)
+
+		let radius = cornerRadiusForVariant
+		focusRingShape = .roundedRect(radius)
+		layer?.cornerRadius = radius
+
+		labelView.translatesAutoresizingMaskIntoConstraints = false
+		labelView.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+		labelView.alignment = .center
+		labelView.lineBreakMode = .byClipping
+		labelView.isSelectable = false
+		labelView.setAccessibilityElement(false)
+		addSubview(labelView)
+
+		iconView.translatesAutoresizingMaskIntoConstraints = false
+		iconView.imageScaling = .scaleProportionallyDown
+		iconView.setAccessibilityElement(false)
+		addSubview(iconView)
+
+		NSLayoutConstraint.activate([
+			labelView.centerXAnchor.constraint(equalTo: centerXAnchor),
+			labelView.centerYAnchor.constraint(equalTo: centerYAnchor),
+			iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
+			iconView.centerYAnchor.constraint(equalTo: centerYAnchor)
+		])
+
+		visualStateDidChange(animated: false)
+	}
+
+	private var cornerRadiusForVariant: CGFloat {
+		switch variant {
+		case .icon: 6.0
+		case .ghost, .primary, .dangerGhost: 7.0
+		}
+	}
+
+	func update(
+		title: String,
+		variant: RillinkSettingsButtonVariant,
+		isEnabled: Bool,
+		helpText: String?,
+		accessibilityLabel: String?
+	) {
+		let variantChanged = self.variant != variant
+		self.variant = variant
+		let radius = cornerRadiusForVariant
+		focusRingShape = .roundedRect(radius)
+		layer?.cornerRadius = radius
+
+		switch variant {
+		case .icon(let symbolName):
+			labelView.isHidden = true
+			iconView.isHidden = false
+			iconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+				.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11.5, weight: .regular))
+		case .ghost, .primary, .dangerGhost:
+			iconView.isHidden = true
+			labelView.isHidden = false
+			if labelView.stringValue != title {
+				labelView.stringValue = title
+				invalidateIntrinsicContentSize()
+			}
+		}
+
+		if variantChanged {
+			invalidateIntrinsicContentSize()
+		}
+
+		self.isEnabled = isEnabled
+		self.toolTip = helpText
+		setAccessibilityLabel(accessibilityLabel ?? (title.isEmpty ? (helpText ?? "") : title))
+		visualStateDidChange(animated: false)
+	}
+
+	@objc private func buttonPressed(_ sender: Any?) {
+		guard isEnabled else {
+			return
+		}
+		onPress?()
+	}
+
+	override func accessibilityRole() -> NSAccessibility.Role? {
+		.button
+	}
+
+	override func accessibilityPerformPress() -> Bool {
+		guard isEnabled else {
+			return false
+		}
+		onPress?()
+		return true
+	}
+
+	override func visualStateDidChange(animated: Bool) {
+		alphaValue = isEnabled ? 1.0 : 0.5
+		let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+
+		effectiveAppearance.performAsCurrentDrawingAppearance {
+			let bgColor: NSColor
+			let borderColor: NSColor
+			let borderWidth: CGFloat
+
+			switch variant {
+			case .ghost:
+				borderWidth = 1.0
+				labelView.textColor = DesignTokens.Colors.textPrimary
+				if isPressed && isEnabled {
+					bgColor = DesignTokens.Colors.surfaceSelection.blended(withFraction: isDark ? 0.14 : 0.08, of: isDark ? .white : .black) ?? DesignTokens.Colors.surfaceSelection
+					borderColor = DesignTokens.Colors.borderPopover
+				} else if isHovered && isEnabled {
+					bgColor = DesignTokens.Colors.surfaceSelection
+					borderColor = DesignTokens.Colors.borderPopover
+				} else {
+					bgColor = DesignTokens.Colors.surfaceHover
+					borderColor = DesignTokens.Colors.borderHairline
+				}
+
+			case .primary:
+				borderWidth = 0.0
+				borderColor = .clear
+				labelView.textColor = .white
+				let base = DesignTokens.Colors.accentAction
+				if isPressed && isEnabled {
+					bgColor = base.blended(withFraction: 0.16, of: .black) ?? base.withAlphaComponent(0.84)
+				} else if isHovered && isEnabled {
+					bgColor = base.withAlphaComponent(0.90)
+				} else {
+					bgColor = base
+				}
+
+			case .dangerGhost:
+				borderWidth = 1.0
+				let base = DesignTokens.Colors.gestureDelete
+				labelView.textColor = base
+				if isPressed && isEnabled {
+					bgColor = base.withAlphaComponent(0.26)
+					borderColor = base.withAlphaComponent(0.55)
+				} else if isHovered && isEnabled {
+					bgColor = base.withAlphaComponent(0.18)
+					borderColor = base.withAlphaComponent(0.45)
+				} else {
+					bgColor = base.withAlphaComponent(0.08)
+					borderColor = base.withAlphaComponent(0.40)
+				}
+
+			case .icon:
+				borderWidth = 0.0
+				borderColor = .clear
+				if isPressed && isEnabled {
+					bgColor = DesignTokens.Colors.surfaceSelection
+					iconView.contentTintColor = DesignTokens.Colors.gestureDelete
+				} else if isHovered && isEnabled {
+					bgColor = DesignTokens.Colors.surfaceHover
+					iconView.contentTintColor = DesignTokens.Colors.textPrimary
+				} else {
+					bgColor = .clear
+					iconView.contentTintColor = DesignTokens.Colors.textMetadata
+				}
+			}
+
+			layer?.borderWidth = borderWidth
+			Motion.animateHoverLayer(
+				layer,
+				backgroundColor: bgColor.cgColor,
+				borderColor: borderColor.cgColor,
+				animated: animated
+			)
+		}
+	}
+}
+
 /// Quiet prototype `.btn-ghost` button.
 private struct RillinkGhostButton: View {
 	let title: String
 	var isDisabled: Bool = false
 	let action: () -> Void
-	@State private var isHovered = false
 
 	var body: some View {
-		Button(action: action) {
-			Text(title)
-				.font(.system(size: 12, weight: .medium))
-				.foregroundStyle(Color(nsColor: DesignTokens.Colors.textPrimary))
-				.padding(.horizontal, 11)
-				.padding(.vertical, 5.5)
-				.background(
-					RoundedRectangle(cornerRadius: 7, style: .continuous)
-						.fill(Color(nsColor: isHovered ? DesignTokens.Colors.surfaceSelection : DesignTokens.Colors.surfaceHover))
-				)
-				.overlay(
-					RoundedRectangle(cornerRadius: 7, style: .continuous)
-						.stroke(Color(nsColor: DesignTokens.Colors.borderHairline), lineWidth: 1)
-				)
-		}
-		.buttonStyle(.plain)
-		.disabled(isDisabled)
-		.opacity(isDisabled ? 0.5 : 1.0)
-		.onHover { hovering in
-			withAnimation(.easeOut(duration: 0.12)) {
-				isHovered = hovering && !isDisabled
-			}
-		}
+		RillinkSettingsButtonRepresentable(
+			title: title,
+			variant: .ghost,
+			isDisabled: isDisabled,
+			helpText: nil,
+			accessibilityLabel: title,
+			action: action
+		)
+		.fixedSize()
 	}
 }
 
@@ -370,28 +877,17 @@ private struct RillinkPrimaryButton: View {
 	let title: String
 	var isDisabled: Bool = false
 	let action: () -> Void
-	@State private var isHovered = false
 
 	var body: some View {
-		Button(action: action) {
-			Text(title)
-				.font(.system(size: 12, weight: .medium))
-				.foregroundStyle(Color.white)
-				.padding(.horizontal, 12)
-				.padding(.vertical, 6)
-				.background(
-					RoundedRectangle(cornerRadius: 7, style: .continuous)
-						.fill(Color(nsColor: DesignTokens.Colors.accentAction).opacity(isHovered ? 0.90 : 1.0))
-				)
-		}
-		.buttonStyle(.plain)
-		.disabled(isDisabled)
-		.opacity(isDisabled ? 0.5 : 1.0)
-		.onHover { hovering in
-			withAnimation(.easeOut(duration: 0.12)) {
-				isHovered = hovering && !isDisabled
-			}
-		}
+		RillinkSettingsButtonRepresentable(
+			title: title,
+			variant: .primary,
+			isDisabled: isDisabled,
+			helpText: nil,
+			accessibilityLabel: title,
+			action: action
+		)
+		.fixedSize()
 	}
 }
 
@@ -400,36 +896,42 @@ private struct RillinkDangerGhostButton: View {
 	let title: String
 	var isDisabled: Bool = false
 	let action: () -> Void
-	@State private var isHovered = false
 
 	var body: some View {
-		Button(action: action) {
-			Text(title)
-				.font(.system(size: 12, weight: .medium))
-				.foregroundStyle(Color(nsColor: DesignTokens.Colors.gestureDelete))
-				.padding(.horizontal, 10)
-				.padding(.vertical, 5)
-				.background(
-					RoundedRectangle(cornerRadius: 7, style: .continuous)
-						.fill(Color(nsColor: DesignTokens.Colors.gestureDelete).opacity(isHovered ? 0.18 : 0.08))
-				)
-				.overlay(
-					RoundedRectangle(cornerRadius: 7, style: .continuous)
-						.stroke(Color(nsColor: DesignTokens.Colors.gestureDelete).opacity(0.40), lineWidth: 1)
-				)
-		}
-		.buttonStyle(.plain)
-		.disabled(isDisabled)
-		.opacity(isDisabled ? 0.5 : 1.0)
-		.onHover { hovering in
-			withAnimation(.easeOut(duration: 0.12)) {
-				isHovered = hovering && !isDisabled
-			}
-		}
+		RillinkSettingsButtonRepresentable(
+			title: title,
+			variant: .dangerGhost,
+			isDisabled: isDisabled,
+			helpText: nil,
+			accessibilityLabel: title,
+			action: action
+		)
+		.fixedSize()
 	}
 }
 
-/// Prototype `.setting-input` styled text field.
+/// Quiet icon-only button for Settings rows/cards (e.g. Delete Account trash icon).
+private struct RillinkSettingsIconButton: View {
+	let symbolName: String
+	let accessibilityLabel: String
+	var isDisabled: Bool = false
+	let action: () -> Void
+
+	var body: some View {
+		RillinkSettingsButtonRepresentable(
+			title: "",
+			variant: .icon(symbolName: symbolName),
+			isDisabled: isDisabled,
+			helpText: accessibilityLabel,
+			accessibilityLabel: accessibilityLabel,
+			action: action
+		)
+		.frame(width: 24, height: 24)
+		.fixedSize()
+	}
+}
+
+/// Prototype `.setting-input` styled text field backed by native AppKit text field with exterior 7pt rounded focus ring.
 private struct RillinkSettingsTextField: View {
 	let label: String
 	let placeholder: String
@@ -441,26 +943,118 @@ private struct RillinkSettingsTextField: View {
 			Text(label)
 				.font(.system(size: 11, weight: .medium))
 				.foregroundStyle(Color(nsColor: DesignTokens.Colors.textMetadata))
-			Group {
-				if isSecure {
-					SecureField(placeholder, text: $text)
-				} else {
-					TextField(placeholder, text: $text)
-				}
+
+			if isSecure {
+				RillinkSettingsSecureFieldRepresentable(
+					text: $text,
+					placeholder: placeholder,
+					accessibilityLabel: label
+				)
+				.frame(height: 28)
+			} else {
+				RillinkSettingsTextFieldRepresentable(
+					text: $text,
+					placeholder: placeholder,
+					accessibilityLabel: label
+				)
+				.frame(height: 28)
 			}
-			.textFieldStyle(.plain)
-			.font(.system(size: 12))
-			.foregroundStyle(Color(nsColor: DesignTokens.Colors.textPrimary))
-			.padding(.horizontal, 9)
-			.padding(.vertical, 6)
-			.background(
-				RoundedRectangle(cornerRadius: 7, style: .continuous)
-					.fill(Color(nsColor: DesignTokens.Colors.surfaceCanvas))
-			)
-			.overlay(
-				RoundedRectangle(cornerRadius: 7, style: .continuous)
-					.stroke(Color(nsColor: DesignTokens.Colors.borderHairline), lineWidth: 1)
-			)
+		}
+	}
+}
+
+private struct RillinkSettingsTextFieldRepresentable: NSViewRepresentable {
+	@Binding var text: String
+	let placeholder: String
+	let accessibilityLabel: String
+
+	func makeCoordinator() -> Coordinator {
+		Coordinator(text: $text)
+	}
+
+	func makeNSView(context: Context) -> RillinkSettingsNativeTextField {
+		let field = RillinkSettingsNativeTextField()
+		field.delegate = context.coordinator
+		field.placeholderString = placeholder
+		field.stringValue = text
+		field.setAccessibilityLabel(accessibilityLabel)
+		return field
+	}
+
+	func updateNSView(_ nsView: RillinkSettingsNativeTextField, context: Context) {
+		context.coordinator.text = $text
+		if nsView.placeholderString != placeholder {
+			nsView.placeholderString = placeholder
+		}
+		nsView.setAccessibilityLabel(accessibilityLabel)
+		if nsView.stringValue != text {
+			nsView.stringValue = text
+		}
+	}
+
+	final class Coordinator: NSObject, NSTextFieldDelegate {
+		var text: Binding<String>
+
+		init(text: Binding<String>) {
+			self.text = text
+		}
+
+		func controlTextDidChange(_ obj: Notification) {
+			guard let field = obj.object as? NSTextField else {
+				return
+			}
+			let latest = field.stringValue
+			if text.wrappedValue != latest {
+				text.wrappedValue = latest
+			}
+		}
+	}
+}
+
+private struct RillinkSettingsSecureFieldRepresentable: NSViewRepresentable {
+	@Binding var text: String
+	let placeholder: String
+	let accessibilityLabel: String
+
+	func makeCoordinator() -> Coordinator {
+		Coordinator(text: $text)
+	}
+
+	func makeNSView(context: Context) -> RillinkSettingsNativeSecureTextField {
+		let field = RillinkSettingsNativeSecureTextField()
+		field.delegate = context.coordinator
+		field.placeholderString = placeholder
+		field.stringValue = text
+		field.setAccessibilityLabel(accessibilityLabel)
+		return field
+	}
+
+	func updateNSView(_ nsView: RillinkSettingsNativeSecureTextField, context: Context) {
+		context.coordinator.text = $text
+		if nsView.placeholderString != placeholder {
+			nsView.placeholderString = placeholder
+		}
+		nsView.setAccessibilityLabel(accessibilityLabel)
+		if nsView.stringValue != text {
+			nsView.stringValue = text
+		}
+	}
+
+	final class Coordinator: NSObject, NSTextFieldDelegate {
+		var text: Binding<String>
+
+		init(text: Binding<String>) {
+			self.text = text
+		}
+
+		func controlTextDidChange(_ obj: Notification) {
+			guard let field = obj.object as? NSTextField else {
+				return
+			}
+			let latest = field.stringValue
+			if text.wrappedValue != latest {
+				text.wrappedValue = latest
+			}
 		}
 	}
 }
@@ -743,19 +1337,18 @@ struct RillinkAccountsSettingsView: View {
 							.fill(Color(nsColor: DesignTokens.Colors.surfaceSelection))
 					)
 
-				RillinkToggleSwitch(isOn: isActive)
+				RillinkToggleSwitch(
+					isOn: isActive,
+					accessibilityLabel: account.nameForDisplay
+				)
 
 				if canDelete {
-					Button {
+					RillinkSettingsIconButton(
+						symbolName: "trash",
+						accessibilityLabel: NSLocalizedString("Delete Account", comment: "Delete account tooltip")
+					) {
 						onRequestDeleteAccount(account)
-					} label: {
-						Image(systemName: "trash")
-							.font(.system(size: 11.5, weight: .regular))
-							.foregroundStyle(Color(nsColor: DesignTokens.Colors.textMetadata))
-							.frame(width: 24, height: 24)
 					}
-					.buttonStyle(.plain)
-					.help(NSLocalizedString("Delete Account", comment: "Delete account tooltip"))
 				}
 			}
 		}
@@ -953,7 +1546,8 @@ struct RillinkInboxMailSettingsView: View {
 				Spacer()
 				RillinkSettingsDropdown(
 					selection: $selectedPreset,
-					options: IMAPServerPreset.allCases.map { .init(value: $0, title: $0.displayName) }
+					options: IMAPServerPreset.allCases.map { .init(value: $0, title: $0.displayName) },
+					accessibilityLabel: NSLocalizedString("Mail Provider Preset", comment: "IMAP provider preset picker")
 				)
 				.onChange(of: selectedPreset) { _, preset in
 					if let presetHost = preset.host {

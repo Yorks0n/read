@@ -272,6 +272,7 @@ private extension TimelineHeaderView {
 		sortButton.isBordered = false
 		sortButton.wantsLayer = true
 		sortButton.layer?.cornerRadius = 7.0
+		sortButton.focusRingShape = .roundedRect(7.0)
 		sortButton.font = DesignTokens.Typography.controlLabel
 		sortButton.imagePosition = .imageTrailing
 		sortButton.imageHugsTitle = true
@@ -324,6 +325,8 @@ private extension TimelineHeaderView {
 		emptyTrashButton.isBordered = false
 		emptyTrashButton.wantsLayer = true
 		emptyTrashButton.layer?.cornerRadius = 6.0
+		emptyTrashButton.focusRingShape = .roundedRect(6.0)
+		emptyTrashButton.isDestructiveTint = true
 		emptyTrashButton.title = NSLocalizedString("Empty Trash", comment: "Empty Trash button")
 		emptyTrashButton.font = DesignTokens.Typography.controlLabel
 		emptyTrashButton.target = self
@@ -471,7 +474,6 @@ private extension TimelineHeaderView {
 				duration: Motion.layoutTransition,
 				timingFunction: Motion.easeLayout
 			)
-			emptyTrashButton.layer?.backgroundColor = DesignTokens.Colors.gestureDelete.withAlphaComponent(0.14).cgColor
 		}
 
 		titleLabel.textColor = DesignTokens.Colors.textPrimary
@@ -487,6 +489,7 @@ private extension TimelineHeaderView {
 		markAllAsReadButton.refreshFill()
 		searchButton.refreshFill()
 		densityButton.refreshFill()
+		emptyTrashButton.refreshFill()
 
 		emptyTrashButton.attributedTitle = NSAttributedString(
 			string: "  " + NSLocalizedString("Empty Trash", comment: "Empty Trash button") + "  ",
@@ -583,7 +586,14 @@ private extension TimelineHeaderView {
 			}
 		}
 		densityButton.isDropdownOpen = true
-		RillinkDropdownPresenter.shared.toggle(items: items, relativeTo: sender, alignTrailing: true, minWidth: 152) { [weak self] in
+		let fromKeyboard = (sender as? RillinkInteractiveButton)?.isKeyboardFocused ?? false
+		RillinkDropdownPresenter.shared.toggle(
+			items: items,
+			relativeTo: sender,
+			alignTrailing: true,
+			minWidth: 152,
+			initialKeyboardFocus: fromKeyboard
+		) { [weak self] in
 			self?.densityButton.isDropdownOpen = false
 		}
 	}
@@ -602,7 +612,14 @@ private extension TimelineHeaderView {
 			}
 		]
 		sortButton.isDropdownOpen = true
-		RillinkDropdownPresenter.shared.toggle(items: items, relativeTo: sender, alignTrailing: true, minWidth: 160) { [weak self] in
+		let fromKeyboard = (sender as? RillinkInteractiveButton)?.isKeyboardFocused ?? false
+		RillinkDropdownPresenter.shared.toggle(
+			items: items,
+			relativeTo: sender,
+			alignTrailing: true,
+			minWidth: 160,
+			initialKeyboardFocus: fromKeyboard
+		) { [weak self] in
 			self?.sortButton.isDropdownOpen = false
 		}
 	}
@@ -627,101 +644,74 @@ private final class TimelineDraggableTopBarView: NSView {
 	}
 }
 
-private final class TimelineHeaderHoverButton: NSButton {
+private final class TimelineHeaderHoverButton: RillinkInteractiveButton {
 
 	var onHoverOrOpenChanged: ((Bool) -> Void)?
 
-	override var isEnabled: Bool {
+	var isActiveState = false {
 		didSet {
-			if isEnabled != oldValue {
-				updateHoverFill()
-				window?.invalidateCursorRects(for: self)
-			}
+			visualStateDidChange(animated: true)
 		}
 	}
 
-	var isActiveState = false {
+	var isDestructiveTint = false {
 		didSet {
-			updateHoverFill()
+			visualStateDidChange(animated: false)
 		}
 	}
 
 	var isDropdownOpen = false {
 		didSet {
 			if isDropdownOpen != oldValue {
-				updateHoverFill()
+				visualStateDidChange(animated: true)
 				onHoverOrOpenChanged?(isHighlightedVisual)
 			}
 		}
 	}
 
 	var isHighlightedVisual: Bool {
-		isHovered || isDropdownOpen
-	}
-
-	private var trackingAreaRef: NSTrackingArea?
-	private var isHovered = false {
-		didSet {
-			if isHovered != oldValue {
-				updateHoverFill()
-				onHoverOrOpenChanged?(isHighlightedVisual)
-			}
-		}
+		isHovered || isDropdownOpen || isPressed
 	}
 
 	override init(frame frameRect: NSRect) {
 		super.init(frame: frameRect)
-		wantsLayer = true
+		focusRingShape = .roundedRect(6.0)
 		layer?.cornerRadius = 6.0
 	}
 
 	required init?(coder: NSCoder) {
 		super.init(coder: coder)
-		wantsLayer = true
+		focusRingShape = .roundedRect(6.0)
 		layer?.cornerRadius = 6.0
 	}
 
 	func refreshFill() {
-		updateHoverFill()
+		visualStateDidChange(animated: false)
 	}
 
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
-		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
-	override func resetCursorRects() {
-		if isEnabled {
-			addCursorRect(bounds, cursor: .pointingHand)
-		}
-	}
-
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
-	}
-
-	private func updateHoverFill(animated: Bool = true) {
+	override func visualStateDidChange(animated: Bool) {
+		onHoverOrOpenChanged?(isHighlightedVisual)
+		let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 		effectiveAppearance.performAsCurrentDrawingAppearance {
 			let color: CGColor
-			if isActiveState {
+			if isDestructiveTint {
+				let base = DesignTokens.Colors.gestureDelete
+				if isPressed && isEnabled {
+					color = base.withAlphaComponent(0.28).cgColor
+				} else if isHovered && isEnabled {
+					color = base.withAlphaComponent(0.20).cgColor
+				} else {
+					color = base.withAlphaComponent(0.14).cgColor
+				}
+			} else if isPressed && isEnabled {
+				color = isActiveState
+					? DesignTokens.Colors.accentAction.withAlphaComponent(isDark ? 0.28 : 0.20).cgColor
+					: DesignTokens.Colors.surfaceSelection.cgColor
+			} else if isActiveState {
 				color = DesignTokens.Colors.accentActionSoft.cgColor
-			} else if isEnabled && isHighlightedVisual {
+			} else if isDropdownOpen {
+				color = DesignTokens.Colors.surfaceSelection.cgColor
+			} else if isEnabled && isHovered {
 				color = DesignTokens.Colors.surfaceHover.cgColor
 			} else {
 				color = NSColor.clear.cgColor
@@ -733,34 +723,33 @@ private final class TimelineHeaderHoverButton: NSButton {
 
 /// Custom pill control with mathematically centered label and symmetric 10pt horizontal padding
 /// so Plan A (-10pt row outset) locks the first pill's text left edge strictly to the title/article rail.
-private final class TimelineSourcePillButton: NSView {
+private final class TimelineSourcePillButton: RillinkInteractiveButton {
 
 	private let filter: TimelineSourceFilter
 	private let onSelect: (TimelineSourceFilter) -> Void
 	private let titleLabel = NSTextField(labelWithString: "")
 	private var isActivePill = false
-	private var isHovered = false {
-		didSet {
-			if isHovered != oldValue {
-				applyStyle(animated: true)
-			}
-		}
-	}
-	private var trackingAreaRef: NSTrackingArea?
 
 	init(filter: TimelineSourceFilter, onSelect: @escaping (TimelineSourceFilter) -> Void) {
 		self.filter = filter
 		self.onSelect = onSelect
 		super.init(frame: .zero)
 
-		wantsLayer = true
+		title = ""
+		image = nil
+		focusRingShape = .capsule
 		layer?.cornerRadius = 12.0
+		target = self
+		action = #selector(pillClicked(_:))
+		setAccessibilityRole(.radioButton)
+		setAccessibilityLabel(filter.title)
 
 		titleLabel.translatesAutoresizingMaskIntoConstraints = false
 		titleLabel.stringValue = filter.title
 		titleLabel.alignment = .center
 		titleLabel.lineBreakMode = .byClipping
 		titleLabel.isSelectable = false
+		titleLabel.setAccessibilityElement(false)
 		addSubview(titleLabel)
 
 		NSLayoutConstraint.activate([
@@ -769,7 +758,7 @@ private final class TimelineSourcePillButton: NSView {
 			titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
 		])
 
-		applyStyle(animated: false)
+		visualStateDidChange(animated: false)
 	}
 
 	required init?(coder: NSCoder) {
@@ -778,55 +767,42 @@ private final class TimelineSourcePillButton: NSView {
 
 	func configure(title: String, isActive: Bool) {
 		titleLabel.stringValue = title
+		setAccessibilityLabel(title)
+		let changed = isActivePill != isActive
 		isActivePill = isActive
-		applyStyle(animated: true)
-	}
-
-	override func viewDidChangeEffectiveAppearance() {
-		super.viewDidChangeEffectiveAppearance()
-		applyStyle(animated: false)
-	}
-
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
-		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
-	override func resetCursorRects() {
-		addCursorRect(bounds, cursor: .pointingHand)
-	}
-
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
-	}
-
-	override func mouseUp(with event: NSEvent) {
-		let pt = convert(event.locationInWindow, from: nil)
-		if bounds.contains(pt) {
-			onSelect(filter)
+		visualStateDidChange(animated: true)
+		if changed {
+			NSAccessibility.post(element: self, notification: .valueChanged)
 		}
 	}
 
-	private func applyStyle(animated: Bool) {
+	@objc private func pillClicked(_ sender: Any?) {
+		onSelect(filter)
+	}
+
+	override func accessibilityRole() -> NSAccessibility.Role? {
+		.radioButton
+	}
+
+	override func accessibilityValue() -> Any? {
+		NSNumber(value: isActivePill)
+	}
+
+	override func accessibilityPerformPress() -> Bool {
+		onSelect(filter)
+		return true
+	}
+
+	override func visualStateDidChange(animated: Bool) {
+		let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 		effectiveAppearance.performAsCurrentDrawingAppearance {
 			let bgColor: CGColor
-			if isActivePill {
+			if isPressed {
+				let pressedColor = isActivePill
+					? (DesignTokens.Colors.surfaceSelection.blended(withFraction: isDark ? 0.14 : 0.08, of: isDark ? .white : .black) ?? DesignTokens.Colors.surfaceSelection)
+					: DesignTokens.Colors.surfaceSelection
+				bgColor = pressedColor.cgColor
+			} else if isActivePill {
 				bgColor = DesignTokens.Colors.surfaceSelection.cgColor
 			} else if isHovered {
 				bgColor = DesignTokens.Colors.surfaceHover.cgColor
@@ -835,7 +811,7 @@ private final class TimelineSourcePillButton: NSView {
 			}
 			Motion.animateHoverLayer(layer, backgroundColor: bgColor, animated: animated)
 
-			let textColor: NSColor = (isActivePill || isHovered)
+			let textColor: NSColor = (isActivePill || isHovered || isPressed)
 				? DesignTokens.Colors.textPrimary
 				: DesignTokens.Colors.textMetadata
 

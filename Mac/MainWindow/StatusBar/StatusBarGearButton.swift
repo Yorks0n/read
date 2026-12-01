@@ -13,7 +13,7 @@ import AppKit
 }
 
 /// The gear-and-chevron button in the status bar. Clicking it pops up the delegate’s menu.
-final class StatusBarGearButton: NSView {
+final class StatusBarGearButton: RillinkInteractiveButton {
 
 	weak var delegate: StatusBarGearButtonDelegate?
 
@@ -66,17 +66,51 @@ final class StatusBarGearButton: NSView {
 	}
 
 	override func mouseDown(with event: NSEvent) {
+		RillinkFocusManager.clearNonTextKeyboardFocusIfNeeded(in: window)
+		setPressedState(true)
 		popUpMenu()
+		setPressedState(false)
+	}
+
+	override func keyDown(with event: NSEvent) {
+		switch event.keyCode {
+		case 49, 36, 76, 125: // Space, Return, Enter, Down arrow
+			popUpMenu()
+		default:
+			super.keyDown(with: event)
+		}
+	}
+
+	@objc private func gearActivated(_ sender: Any?) {
+		popUpMenu()
+	}
+
+	override func accessibilityRole() -> NSAccessibility.Role? {
+		.popUpButton
 	}
 
 	override func accessibilityPerformPress() -> Bool {
 		popUpMenu()
+	}
+
+	override func accessibilityPerformShowMenu() -> Bool {
+		popUpMenu()
+	}
+
+	override func visualStateDidChange(animated: Bool) {
+		alphaValue = isPressed ? 0.72 : (isHovered ? 0.88 : 1.0)
 	}
 }
 
 private extension StatusBarGearButton {
 
 	func commonInit() {
+		title = ""
+		image = nil
+		focusRingShape = .roundedRect(5.0)
+		target = self
+		action = #selector(gearActivated(_:))
+
 		let description = NSLocalizedString("Actions", comment: "Status bar gear menu accessibility label")
 		setAccessibilityElement(true)
 		setAccessibilityRole(.popUpButton)

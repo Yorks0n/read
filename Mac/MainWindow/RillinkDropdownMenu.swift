@@ -174,8 +174,11 @@ struct RillinkDropdownItem {
 	private var activeDroppedUp = false
 	private var outsideMonitor: Any?
 	private var localKeyMonitor: Any?
+	private var lifecycleObservers = [NSObjectProtocol]()
 	private weak var activeAnchorView: NSView?
 	private var onDismissCallback: (() -> Void)?
+	private var selectableRows = [RillinkDropdownRowView]()
+	private var highlightedRowIndex: Int?
 
 	private init() {}
 
@@ -196,13 +199,21 @@ struct RillinkDropdownItem {
 		relativeTo anchorView: NSView,
 		alignTrailing: Bool = true,
 		minWidth: CGFloat = 172,
+		initialKeyboardFocus: Bool = false,
 		onDismiss: (() -> Void)? = nil
 	) {
 		if activePanel != nil && activeAnchorView === anchorView {
 			dismiss(animated: true)
 			return
 		}
-		show(items: items, relativeTo: anchorView, alignTrailing: alignTrailing, minWidth: minWidth, onDismiss: onDismiss)
+		show(
+			items: items,
+			relativeTo: anchorView,
+			alignTrailing: alignTrailing,
+			minWidth: minWidth,
+			initialKeyboardFocus: initialKeyboardFocus,
+			onDismiss: onDismiss
+		)
 	}
 
 	func show(
@@ -210,6 +221,7 @@ struct RillinkDropdownItem {
 		relativeTo anchorView: NSView,
 		alignTrailing: Bool = true,
 		minWidth: CGFloat = 172,
+		initialKeyboardFocus: Bool = false,
 		onDismiss: (() -> Void)? = nil
 	) {
 		dismiss(animated: false)
@@ -220,6 +232,8 @@ struct RillinkDropdownItem {
 
 		activeAnchorView = anchorView
 		onDismissCallback = onDismiss
+		selectableRows.removeAll()
+		highlightedRowIndex = nil
 
 		let appearance = parentWindow.effectiveAppearance
 
@@ -270,6 +284,7 @@ struct RillinkDropdownItem {
 		stack.edgeInsets = NSEdgeInsets(top: outerPad, left: outerPad, bottom: outerPad, right: outerPad)
 		cardView.contentContainer.addSubview(stack)
 
+		var initialSelectedRowIndex: Int?
 		for item in items {
 			if item.isSeparator {
 				let sepWrapper = NSView()
@@ -291,9 +306,13 @@ struct RillinkDropdownItem {
 				])
 				stack.addArrangedSubview(sepWrapper)
 			} else {
+				let rowIndex = selectableRows.count
 				let row = RillinkDropdownRowView(title: item.title, isSelected: item.isSelected) { [weak self] in
 					self?.dismiss()
 					item.action?()
+				}
+				row.onPointerHoverEntered = { [weak self] in
+					self?.clearKeyboardHighlight()
 				}
 				row.appearance = appearance
 				row.translatesAutoresizingMaskIntoConstraints = false
@@ -302,7 +321,15 @@ struct RillinkDropdownItem {
 					row.heightAnchor.constraint(equalToConstant: 30)
 				])
 				stack.addArrangedSubview(row)
+				selectableRows.append(row)
+				if item.isSelected && initialSelectedRowIndex == nil {
+					initialSelectedRowIndex = rowIndex
+				}
 			}
+		}
+
+		if initialKeyboardFocus && !selectableRows.isEmpty {
+			setKeyboardHighlight(index: initialSelectedRowIndex ?? 0)
 		}
 
 		NSLayoutConstraint.activate([
@@ -390,12 +417,59 @@ struct RillinkDropdownItem {
 		}
 
 		localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-			if event.keyCode == 53 { // Escape
-				self?.dismiss(animated: true)
-				return nil
+			guard let self, self.activePanel != nil else {
+				return event
 			}
-			return event
+			switch event.keyCode {
+			case 53: // Escape
+				self.dismiss(animated: true)
+				return nil
+			case 125: // Down arrow
+				self.moveKeyboardHighlight(delta: 1)
+				return nil
+			case 126: // Up arrow
+				self.moveKeyboardHighlight(delta: -1)
+				return nil
+			case 115: // Home
+				if !self.selectableRows.isEmpty {
+					self.setKeyboardHighlight(index: 0)
+				}
+				return nil
+			case 119: // End
+				if !self.selectableRows.isEmpty {
+					self.setKeyboardHighlight(index: self.selectableRows.count - 1)
+				}
+				return nil
+			case 36, 76, 49: // Return, Enter, Space
+				self.activateHighlightedRow()
+				return nil
+			case 48: // Tab / Shift+Tab closes menu and lets focus advance naturally
+				self.dismiss(animated: false)
+				return event
+			default:
+				return event
+			}
 		}
+
+		let windowResignObserver = NotificationCenter.default.addObserver(
+			forName: NSWindow.didResignKeyNotification,
+			object: parentWindow,
+			queue: .main
+		) { [weak self] _ in
+			Task { @MainActor [weak self] in
+				self?.dismiss(animated: false)
+			}
+		}
+		let appResignObserver = NotificationCenter.default.addObserver(
+			forName: NSApplication.didResignActiveNotification,
+			object: nil,
+			queue: .main
+		) { [weak self] _ in
+			Task { @MainActor [weak self] in
+				self?.dismiss(animated: false)
+			}
+		}
+		lifecycleObservers = [windowResignObserver, appResignObserver]
 	}
 
 	func dismiss(animated: Bool = true) {
@@ -407,6 +481,12 @@ struct RillinkDropdownItem {
 			NSEvent.removeMonitor(monitor)
 			localKeyMonitor = nil
 		}
+		for observer in lifecycleObservers {
+			NotificationCenter.default.removeObserver(observer)
+		}
+		lifecycleObservers.removeAll()
+		selectableRows.removeAll()
+		highlightedRowIndex = nil
 
 		let panelToClose = activePanel
 		let cardToClose = activeCardView
@@ -459,6 +539,56 @@ struct RillinkDropdownItem {
 		}
 	}
 
+	private func setKeyboardHighlight(index: Int) {
+		guard selectableRows.indices.contains(index) else {
+			return
+		}
+		if let previous = highlightedRowIndex, selectableRows.indices.contains(previous) {
+			selectableRows[previous].setKeyboardHighlighted(false)
+		}
+		highlightedRowIndex = index
+		selectableRows[index].setKeyboardHighlighted(true)
+	}
+
+	private func clearKeyboardHighlight() {
+		guard let previous = highlightedRowIndex else {
+			return
+		}
+		if selectableRows.indices.contains(previous) {
+			selectableRows[previous].setKeyboardHighlighted(false)
+		}
+		highlightedRowIndex = nil
+	}
+
+	private func moveKeyboardHighlight(delta: Int) {
+		guard !selectableRows.isEmpty else {
+			return
+		}
+		let count = selectableRows.count
+		let nextIndex: Int
+		if let current = highlightedRowIndex {
+			nextIndex = (current + delta + count) % count
+		} else if let selectedIndex = selectableRows.firstIndex(where: { $0.isSelectedItem }) {
+			nextIndex = (selectedIndex + delta + count) % count
+		} else {
+			nextIndex = delta > 0 ? 0 : (count - 1)
+		}
+		setKeyboardHighlight(index: nextIndex)
+	}
+
+	private func activateHighlightedRow() {
+		guard !selectableRows.isEmpty else {
+			dismiss(animated: true)
+			return
+		}
+		let targetIndex = highlightedRowIndex
+			?? selectableRows.firstIndex(where: { $0.isSelectedItem })
+			?? 0
+		if selectableRows.indices.contains(targetIndex) {
+			selectableRows[targetIndex].triggerSelection()
+		}
+	}
+
 	private static func popTransform(for bounds: NSRect, droppedUp: Bool, scale: CGFloat, shiftY: CGFloat) -> CATransform3D {
 		let anchorX = bounds.maxX
 		let anchorY = droppedUp ? bounds.minY : bounds.maxY
@@ -472,6 +602,9 @@ struct RillinkDropdownItem {
 
 private final class RillinkDropdownRowView: NSView {
 
+	let isSelectedItem: Bool
+	var onPointerHoverEntered: (() -> Void)?
+
 	private let onSelect: () -> Void
 	private let checkView = NSImageView()
 	private let label = NSTextField(labelWithString: "")
@@ -479,27 +612,45 @@ private final class RillinkDropdownRowView: NSView {
 	private var isHovered = false {
 		didSet {
 			if isHovered != oldValue {
-				effectiveAppearance.performAsCurrentDrawingAppearance {
-					let bg = isHovered ? DesignTokens.Colors.surfaceSelection.cgColor : NSColor.clear.cgColor
-					Motion.animateHoverLayer(layer, backgroundColor: bg, animated: true)
-				}
+				applyStyle(animated: true)
+			}
+		}
+	}
+	private var isPressed = false {
+		didSet {
+			if isPressed != oldValue {
+				applyStyle(animated: false)
+			}
+		}
+	}
+	private var isKeyboardHighlighted = false {
+		didSet {
+			if isKeyboardHighlighted != oldValue {
+				applyStyle(animated: false)
 			}
 		}
 	}
 
 	init(title: String, isSelected: Bool, onSelect: @escaping () -> Void) {
+		self.isSelectedItem = isSelected
 		self.onSelect = onSelect
 		super.init(frame: .zero)
 
 		wantsLayer = true
 		layer?.cornerRadius = 6.0
+		layer?.borderWidth = 0.0
+
+		setAccessibilityElement(true)
+		setAccessibilityRole(.menuItem)
+		setAccessibilityLabel(title)
 
 		checkView.translatesAutoresizingMaskIntoConstraints = false
 		if isSelected {
-			checkView.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Selected")?
+			checkView.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
 				.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11.0, weight: .bold))
 			checkView.contentTintColor = DesignTokens.Colors.accentAction
 		}
+		checkView.setAccessibilityElement(false)
 		addSubview(checkView)
 
 		label.translatesAutoresizingMaskIntoConstraints = false
@@ -508,6 +659,7 @@ private final class RillinkDropdownRowView: NSView {
 		label.textColor = DesignTokens.Colors.textPrimary
 		label.lineBreakMode = .byTruncatingTail
 		label.isSelectable = false
+		label.setAccessibilityElement(false)
 		addSubview(label)
 
 		NSLayoutConstraint.activate([
@@ -520,10 +672,34 @@ private final class RillinkDropdownRowView: NSView {
 			label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
 			label.centerYAnchor.constraint(equalTo: centerYAnchor)
 		])
+
+		applyStyle(animated: false)
 	}
 
 	required init?(coder: NSCoder) {
 		fatalError("init(coder:) has not been implemented")
+	}
+
+	func setKeyboardHighlighted(_ highlighted: Bool) {
+		isKeyboardHighlighted = highlighted
+	}
+
+	func triggerSelection() {
+		onSelect()
+	}
+
+	override func accessibilityValue() -> Any? {
+		NSNumber(value: isSelectedItem)
+	}
+
+	override func accessibilityPerformPress() -> Bool {
+		onSelect()
+		return true
+	}
+
+	override func viewDidChangeEffectiveAppearance() {
+		super.viewDidChangeEffectiveAppearance()
+		applyStyle(animated: false)
 	}
 
 	override func updateTrackingAreas() {
@@ -547,18 +723,50 @@ private final class RillinkDropdownRowView: NSView {
 
 	override func mouseEntered(with event: NSEvent) {
 		super.mouseEntered(with: event)
+		onPointerHoverEntered?()
 		isHovered = true
 	}
 
 	override func mouseExited(with event: NSEvent) {
 		super.mouseExited(with: event)
 		isHovered = false
+		isPressed = false
+	}
+
+	override func mouseDown(with event: NSEvent) {
+		isPressed = true
+	}
+
+	override func mouseDragged(with event: NSEvent) {
+		let pt = convert(event.locationInWindow, from: nil)
+		isPressed = bounds.contains(pt)
 	}
 
 	override func mouseUp(with event: NSEvent) {
-		let pt = convert(event.locationInWindow, from: nil)
-		if bounds.contains(pt) {
+		let shouldTrigger = isPressed && bounds.contains(convert(event.locationInWindow, from: nil))
+		isPressed = false
+		if shouldTrigger {
 			onSelect()
+		}
+	}
+
+	private func applyStyle(animated: Bool) {
+		let appearance = self.appearance ?? effectiveAppearance
+		let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+		appearance.performAsCurrentDrawingAppearance {
+			let bgColor: NSColor
+			if isPressed {
+				bgColor = DesignTokens.Colors.surfaceSelection.blended(withFraction: isDark ? 0.14 : 0.08, of: isDark ? .white : .black) ?? DesignTokens.Colors.surfaceSelection
+			} else if isKeyboardHighlighted || isHovered {
+				bgColor = DesignTokens.Colors.surfaceSelection
+			} else {
+				bgColor = .clear
+			}
+			let borderColor: CGColor = isKeyboardHighlighted
+				? RillinkFocusManager.focusIndicatorColor(alpha: isDark ? 0.88 : 0.78).cgColor
+				: NSColor.clear.cgColor
+			layer?.borderWidth = isKeyboardHighlighted ? 1.5 : 0.0
+			Motion.animateHoverLayer(layer, backgroundColor: bgColor.cgColor, borderColor: borderColor, animated: animated)
 		}
 	}
 }

@@ -673,11 +673,13 @@ private extension DetailViewController {
 			(NSApp.delegate as? AppDelegate)?.showPreferencesWindow(selectingTab: "Translation")
 		})
 
+		let fromKeyboard = (anchor as? RillinkInteractiveButton)?.isKeyboardFocused ?? false
 		RillinkDropdownPresenter.shared.toggle(
 			items: items,
 			relativeTo: anchor,
 			alignTrailing: true,
-			minWidth: 196
+			minWidth: 196,
+			initialKeyboardFocus: fromKeyboard
 		)
 	}
 
@@ -891,30 +893,18 @@ private final class DetailExtractionProgressView: NSView {
 	}
 }
 
-private final class FindBarHoverButton: NSButton {
-
-	private var trackingAreaRef: NSTrackingArea?
-	private var isHovered = false {
-		didSet {
-			if isHovered != oldValue {
-				effectiveAppearance.performAsCurrentDrawingAppearance {
-					let bg = isHovered ? DesignTokens.Colors.surfaceHover.cgColor : NSColor.clear.cgColor
-					Motion.animateHoverLayer(layer, backgroundColor: bg, animated: true)
-				}
-			}
-		}
-	}
+private final class FindBarHoverButton: RillinkInteractiveButton {
 
 	init(symbol: String, tooltip: String, target: AnyObject?, action: Selector) {
 		super.init(frame: .zero)
 		translatesAutoresizingMaskIntoConstraints = false
-		isBordered = false
-		wantsLayer = true
+		focusRingShape = .roundedRect(5.0)
 		layer?.cornerRadius = 5.0
 		image = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip)?
 			.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold))
 		contentTintColor = DesignTokens.Colors.textSecondary
 		toolTip = tooltip
+		setAccessibilityLabel(tooltip)
 		self.target = target
 		self.action = action
 	}
@@ -923,32 +913,17 @@ private final class FindBarHoverButton: NSButton {
 		fatalError("init(coder:) has not been implemented")
 	}
 
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
+	override func visualStateDidChange(animated: Bool) {
+		effectiveAppearance.performAsCurrentDrawingAppearance {
+			let bg: CGColor
+			if isPressed && isEnabled {
+				bg = DesignTokens.Colors.surfaceSelection.cgColor
+			} else if isHovered && isEnabled {
+				bg = DesignTokens.Colors.surfaceHover.cgColor
+			} else {
+				bg = NSColor.clear.cgColor
+			}
+			Motion.animateHoverLayer(layer, backgroundColor: bg, animated: animated)
 		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
-	override func resetCursorRects() {
-		addCursorRect(bounds, cursor: .pointingHand)
-	}
-
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
 	}
 }
