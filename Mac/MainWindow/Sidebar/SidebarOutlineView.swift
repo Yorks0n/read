@@ -13,8 +13,109 @@ import RSTree
 final class SidebarOutlineView: NSOutlineView {
 
 	weak var keyboardDelegate: KeyboardDelegate?
+	private lazy var hoverTracker = RillinkTableHoverTracker(tableView: self)
 
-	// MARK: NSTableView
+	func refreshRowHover() {
+		hoverTracker.refreshHover(animated: true)
+	}
+
+	// MARK: NSView
+
+	override func viewWillMove(toSuperview newSuperview: NSView?) {
+		super.viewWillMove(toSuperview: newSuperview)
+		if newSuperview == nil {
+			hoverTracker.clearHover(animated: false)
+			hoverTracker.detachObservers()
+		}
+	}
+
+	override func viewDidMoveToSuperview() {
+		super.viewDidMoveToSuperview()
+		hoverTracker.attachObservers()
+	}
+
+	override func viewWillMove(toWindow newWindow: NSWindow?) {
+		super.viewWillMove(toWindow: newWindow)
+		if newWindow == nil {
+			hoverTracker.clearHover(animated: false)
+			hoverTracker.detachObservers()
+		}
+	}
+
+	override func viewDidMoveToWindow() {
+		super.viewDidMoveToWindow()
+		hoverTracker.attachObservers()
+	}
+
+	override func updateTrackingAreas() {
+		super.updateTrackingAreas()
+		hoverTracker.updateTrackingAreas()
+	}
+
+	override func mouseEntered(with event: NSEvent) {
+		super.mouseEntered(with: event)
+		hoverTracker.updateHover(atWindowPoint: event.locationInWindow, animated: true)
+	}
+
+	override func mouseMoved(with event: NSEvent) {
+		super.mouseMoved(with: event)
+		hoverTracker.updateHover(atWindowPoint: event.locationInWindow, animated: true)
+	}
+
+	override func mouseExited(with event: NSEvent) {
+		super.mouseExited(with: event)
+		hoverTracker.clearHover(animated: true)
+	}
+
+	override func layout() {
+		super.layout()
+		hoverTracker.didLayout()
+	}
+
+	// MARK: NSTableView / NSOutlineView
+
+	override func reloadData() {
+		hoverTracker.clearHover(animated: false)
+		super.reloadData()
+		hoverTracker.scheduleRefreshAfterLayout()
+	}
+
+	override func reloadItem(_ item: Any?, reloadChildren: Bool) {
+		super.reloadItem(item, reloadChildren: reloadChildren)
+		if reloadChildren {
+			hoverTracker.scheduleRefreshAfterLayout()
+		}
+	}
+
+	override func noteNumberOfRowsChanged() {
+		super.noteNumberOfRowsChanged()
+		hoverTracker.scheduleRefreshAfterLayout()
+	}
+
+	override func insertItems(at indexes: IndexSet, inParent parent: Any?, withAnimation animationOptions: NSTableView.AnimationOptions = []) {
+		super.insertItems(at: indexes, inParent: parent, withAnimation: animationOptions)
+		hoverTracker.scheduleRefreshAfterLayout()
+	}
+
+	override func removeItems(at indexes: IndexSet, inParent parent: Any?, withAnimation animationOptions: NSTableView.AnimationOptions = []) {
+		super.removeItems(at: indexes, inParent: parent, withAnimation: animationOptions)
+		hoverTracker.scheduleRefreshAfterLayout()
+	}
+
+	override func moveItem(at oldIndex: Int, inParent oldParent: Any?, to newIndex: Int, inParent newParent: Any?) {
+		super.moveItem(at: oldIndex, inParent: oldParent, to: newIndex, inParent: newParent)
+		hoverTracker.scheduleRefreshAfterLayout()
+	}
+
+	override func expandItem(_ item: Any?, expandChildren: Bool) {
+		super.expandItem(item, expandChildren: expandChildren)
+		hoverTracker.scheduleRefreshAfterLayout()
+	}
+
+	override func collapseItem(_ item: Any?, collapseChildren: Bool) {
+		super.collapseItem(item, collapseChildren: collapseChildren)
+		hoverTracker.scheduleRefreshAfterLayout()
+	}
 
 	override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
 		var frame = super.frameOfCell(atColumn: column, row: row)

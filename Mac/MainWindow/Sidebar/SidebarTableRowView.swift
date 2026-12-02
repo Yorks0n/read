@@ -7,18 +7,22 @@
 
 import AppKit
 
-final class SidebarTableRowView: NSTableRowView {
+final class SidebarTableRowView: NSTableRowView, RillinkHoverableRowView {
 
 	private let highlightLayer = CALayer()
-	private var isHovered = false {
+	private(set) var isHovered = false
+
+	var isHoverableRow: Bool {
+		!isGroupRowStyle
+	}
+
+	override var isGroupRowStyle: Bool {
 		didSet {
-			if isHovered != oldValue {
-				updateHighlight(animated: true)
+			if isGroupRowStyle {
+				setHovered(false, animated: false)
 			}
 		}
 	}
-
-	private var trackingAreaRef: NSTrackingArea?
 
 	override var interiorBackgroundStyle: NSView.BackgroundStyle {
 		.normal
@@ -69,39 +73,24 @@ final class SidebarTableRowView: NSTableRowView {
 		updateHighlight(animated: false)
 	}
 
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
-		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
 	override func resetCursorRects() {
 		if !isGroupRowStyle {
 			addCursorRect(bounds, cursor: .pointingHand)
 		}
 	}
 
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		isHovered = true
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
+	func setHovered(_ hovered: Bool, animated: Bool) {
+		let effectiveHovered = hovered && isHoverableRow
+		guard isHovered != effectiveHovered else {
+			return
+		}
+		isHovered = effectiveHovered
+		updateHighlight(animated: animated)
 	}
 
 	override func prepareForReuse() {
 		super.prepareForReuse()
+		highlightLayer.removeAllAnimations()
 		isHovered = false
 		updateHighlight(animated: false)
 	}

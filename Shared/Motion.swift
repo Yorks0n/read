@@ -151,6 +151,8 @@ import UIKit
 				anim.duration = dur
 				anim.timingFunction = timingFunction
 				layer.add(anim, forKey: "rillink.hover.bg")
+			} else if layer.backgroundColor != backgroundColor {
+				layer.removeAnimation(forKey: "rillink.hover.bg")
 			}
 			layer.backgroundColor = backgroundColor
 		}
@@ -163,6 +165,8 @@ import UIKit
 				anim.duration = dur
 				anim.timingFunction = timingFunction
 				layer.add(anim, forKey: "rillink.hover.border")
+			} else if layer.borderColor != borderColor {
+				layer.removeAnimation(forKey: "rillink.hover.border")
 			}
 			layer.borderColor = borderColor
 		}
@@ -175,6 +179,8 @@ import UIKit
 				anim.duration = dur
 				anim.timingFunction = timingFunction
 				layer.add(anim, forKey: "rillink.hover.shadowOpacity")
+			} else if layer.shadowOpacity != shadowOpacity {
+				layer.removeAnimation(forKey: "rillink.hover.shadowOpacity")
 			}
 			layer.shadowOpacity = shadowOpacity
 		}
@@ -187,6 +193,8 @@ import UIKit
 				anim.duration = dur
 				anim.timingFunction = timingFunction
 				layer.add(anim, forKey: "rillink.hover.shadowRadius")
+			} else if layer.shadowRadius != shadowRadius {
+				layer.removeAnimation(forKey: "rillink.hover.shadowRadius")
 			}
 			layer.shadowRadius = shadowRadius
 		}
@@ -199,6 +207,8 @@ import UIKit
 				anim.duration = dur
 				anim.timingFunction = timingFunction
 				layer.add(anim, forKey: "rillink.hover.shadowOffset")
+			} else if layer.shadowOffset != shadowOffset {
+				layer.removeAnimation(forKey: "rillink.hover.shadowOffset")
 			}
 			layer.shadowOffset = shadowOffset
 		}

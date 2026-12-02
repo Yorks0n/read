@@ -816,3 +816,184 @@ final class RillinkPaddedSecureTextFieldCell: NSSecureTextFieldCell {
 		}
 	}
 }
+
+// MARK: - Centralized Table Hover Tracking
+
+/// Row view participating in single-owner table-level hover tracking so scroll-wheel movement,
+/// row recycling, overlays, and window deactivation never leave stale hover highlights behind.
+@MainActor protocol RillinkHoverableRowView: NSTableRowView {
+	var isHoverableRow: Bool { get }
+	func setHovered(_ hovered: Bool, animated: Bool)
+}
+
+/// Manages pointer hover for an `NSTableView` / `NSOutlineView` from a single tracking area and
+/// synchronizes hover state across scrolling, geometry changes, window activation, and menus.
+@MainActor final class RillinkTableHoverTracker: NSObject {
+
+	private weak var tableView: NSTableView?
+	private weak var hoveredRowView: (any RillinkHoverableRowView)?
+	private var trackingAreaRef: NSTrackingArea?
+	private var isScheduledRefreshPending = false
+	private var needsRefreshAfterLayout = false
+
+	init(tableView: NSTableView) {
+		self.tableView = tableView
+		super.init()
+	}
+
+	deinit {
+		NotificationCenter.default.removeObserver(self)
+	}
+
+	func updateTrackingAreas() {
+		guard let tableView else {
+			return
+		}
+		if let existing = trackingAreaRef {
+			tableView.removeTrackingArea(existing)
+		}
+		let area = NSTrackingArea(
+			rect: tableView.bounds,
+			options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+			owner: tableView,
+			userInfo: nil
+		)
+		tableView.addTrackingArea(area)
+		trackingAreaRef = area
+	}
+
+	func attachObservers() {
+		detachObservers()
+		guard let tableView else {
+			return
+		}
+
+		let center = NotificationCenter.default
+
+		if let scrollView = tableView.enclosingScrollView {
+			let clipView = scrollView.contentView
+			clipView.postsBoundsChangedNotifications = true
+			clipView.postsFrameChangedNotifications = true
+			center.addObserver(self, selector: #selector(handleScrollOrGeometryChange(_:)), name: NSView.boundsDidChangeNotification, object: clipView)
+			center.addObserver(self, selector: #selector(handleScrollOrGeometryChange(_:)), name: NSView.frameDidChangeNotification, object: clipView)
+			center.addObserver(self, selector: #selector(handleScrollOrGeometryChange(_:)), name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
+			center.addObserver(self, selector: #selector(handleScrollOrGeometryChange(_:)), name: NSScrollView.didLiveScrollNotification, object: scrollView)
+			center.addObserver(self, selector: #selector(handleScrollOrGeometryChange(_:)), name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
+		}
+
+		if let window = tableView.window {
+			center.addObserver(self, selector: #selector(handleWindowDidResignKey(_:)), name: NSWindow.didResignKeyNotification, object: window)
+			center.addObserver(self, selector: #selector(handleWindowDidBecomeKey(_:)), name: NSWindow.didBecomeKeyNotification, object: window)
+		}
+
+		center.addObserver(self, selector: #selector(handleMenuDidEndTracking(_:)), name: NSMenu.didEndTrackingNotification, object: nil)
+	}
+
+	func detachObservers() {
+		NotificationCenter.default.removeObserver(self)
+	}
+
+	func updateHover(atWindowPoint windowPoint: NSPoint, animated: Bool) {
+		guard let tableView,
+			  let window = tableView.window,
+			  window.isKeyWindow,
+			  !tableView.isHiddenOrHasHiddenAncestor,
+			  let contentView = window.contentView else {
+			clearHover(animated: animated)
+			return
+		}
+
+		let localPoint = tableView.convert(windowPoint, from: nil)
+		guard tableView.visibleRect.contains(localPoint) else {
+			clearHover(animated: animated)
+			return
+		}
+
+		let rowIndex = tableView.row(at: localPoint)
+		guard rowIndex >= 0 else {
+			clearHover(animated: animated)
+			return
+		}
+
+		guard let rowView = tableView.rowView(atRow: rowIndex, makeIfNecessary: false) else {
+			clearHover(animated: animated)
+			needsRefreshAfterLayout = true
+			scheduleRefreshAfterLayout()
+			return
+		}
+
+		guard let candidate = rowView as? (any RillinkHoverableRowView),
+			  candidate.isHoverableRow else {
+			clearHover(animated: animated)
+			return
+		}
+
+		// Reject rows covered by overlapping views (e.g., Magic Plus card/FAB, sidebar footer, scrollers).
+		let hitPoint = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
+		guard let hitView = contentView.hitTest(hitPoint), hitView.isDescendant(of: tableView) else {
+			clearHover(animated: animated)
+			return
+		}
+
+		needsRefreshAfterLayout = false
+		setHoveredRow(candidate, animated: animated)
+	}
+
+	func didLayout() {
+		guard needsRefreshAfterLayout else {
+			return
+		}
+		needsRefreshAfterLayout = false
+		refreshHover(animated: false)
+	}
+
+	func refreshHover(animated: Bool = false) {
+		guard let window = tableView?.window else {
+			clearHover(animated: animated)
+			return
+		}
+		updateHover(atWindowPoint: window.mouseLocationOutsideOfEventStream, animated: animated)
+	}
+
+	func scheduleRefreshAfterLayout() {
+		guard !isScheduledRefreshPending else {
+			return
+		}
+		isScheduledRefreshPending = true
+		DispatchQueue.main.async { [weak self] in
+			guard let self else {
+				return
+			}
+			self.isScheduledRefreshPending = false
+			self.refreshHover(animated: false)
+		}
+	}
+
+	func clearHover(animated: Bool) {
+		setHoveredRow(nil, animated: animated)
+	}
+
+	private func setHoveredRow(_ newRow: (any RillinkHoverableRowView)?, animated: Bool) {
+		if let previous = hoveredRowView, previous !== newRow {
+			previous.setHovered(false, animated: animated)
+		}
+		hoveredRowView = newRow
+		newRow?.setHovered(true, animated: animated)
+	}
+
+	@objc private func handleScrollOrGeometryChange(_ notification: Notification) {
+		refreshHover(animated: false)
+	}
+
+	@objc private func handleWindowDidResignKey(_ notification: Notification) {
+		clearHover(animated: false)
+	}
+
+	@objc private func handleWindowDidBecomeKey(_ notification: Notification) {
+		refreshHover(animated: false)
+	}
+
+	@objc private func handleMenuDidEndTracking(_ notification: Notification) {
+		refreshHover(animated: false)
+	}
+}

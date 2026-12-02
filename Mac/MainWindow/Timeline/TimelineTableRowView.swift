@@ -8,7 +8,7 @@
 
 import AppKit
 
-final class TimelineTableRowView: NSTableRowView {
+final class TimelineTableRowView: NSTableRowView, RillinkHoverableRowView {
 
 	private static let revealAnimationKey = "rillink.timeline.reveal"
 
@@ -17,7 +17,7 @@ final class TimelineTableRowView: NSTableRowView {
 		didSet {
 			if isSectionHeaderRow != oldValue {
 				if isSectionHeaderRow {
-					isHovered = false
+					setHovered(false, animated: false)
 				}
 				updateHighlight(animated: false)
 				window?.invalidateCursorRects(for: self)
@@ -32,20 +32,24 @@ final class TimelineTableRowView: NSTableRowView {
 		}
 	}
 
-	private var isInteractiveArticleRow: Bool {
-		!isSectionHeaderRow && !isGroupRowStyle && cellView != nil
-	}
-
-	private let highlightLayer = CALayer()
-	private var isHovered = false {
+	override var isGroupRowStyle: Bool {
 		didSet {
-			if isHovered != oldValue {
-				updateHighlight(animated: true)
+			if isGroupRowStyle {
+				setHovered(false, animated: false)
 			}
 		}
 	}
 
-	private var trackingAreaRef: NSTrackingArea?
+	private var isInteractiveArticleRow: Bool {
+		!isSectionHeaderRow && !isGroupRowStyle && cellView != nil
+	}
+
+	var isHoverableRow: Bool {
+		isInteractiveArticleRow
+	}
+
+	private let highlightLayer = CALayer()
+	private(set) var isHovered = false
 
 	override var isOpaque: Bool {
 		false
@@ -116,55 +120,25 @@ final class TimelineTableRowView: NSTableRowView {
 		updateHighlight(animated: false)
 	}
 
-	override func updateTrackingAreas() {
-		super.updateTrackingAreas()
-		if let existing = trackingAreaRef {
-			removeTrackingArea(existing)
-		}
-		let area = NSTrackingArea(
-			rect: bounds,
-			options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
-			owner: self,
-			userInfo: nil
-		)
-		addTrackingArea(area)
-		trackingAreaRef = area
-	}
-
 	override func resetCursorRects() {
 		if isInteractiveArticleRow {
 			addCursorRect(bounds, cursor: .pointingHand)
 		}
 	}
 
-	override func mouseEntered(with event: NSEvent) {
-		super.mouseEntered(with: event)
-		updateHover(at: event.locationInWindow)
-	}
-
-	override func mouseMoved(with event: NSEvent) {
-		super.mouseMoved(with: event)
-		updateHover(at: event.locationInWindow)
-	}
-
-	override func mouseExited(with event: NSEvent) {
-		super.mouseExited(with: event)
-		isHovered = false
-	}
-
-	func updateHover(at windowPoint: NSPoint) {
-		guard isInteractiveArticleRow, let contentView = window?.contentView else {
-			isHovered = false
+	func setHovered(_ hovered: Bool, animated: Bool) {
+		let effectiveHovered = hovered && isHoverableRow
+		guard isHovered != effectiveHovered else {
 			return
 		}
-		// Tracking areas also report movement through rows covered by another view.
-		let point = contentView.superview?.convert(windowPoint, from: nil) ?? windowPoint
-		isHovered = contentView.hitTest(point)?.isDescendant(of: self) == true
+		isHovered = effectiveHovered
+		updateHighlight(animated: animated)
 	}
 
 	override func prepareForReuse() {
 		super.prepareForReuse()
 		layer?.removeAnimation(forKey: Self.revealAnimationKey)
+		highlightLayer.removeAllAnimations()
 		isSectionHeaderRow = false
 		isHovered = false
 		updateHighlight(animated: false)
