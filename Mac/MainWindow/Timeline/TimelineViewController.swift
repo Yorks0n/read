@@ -88,6 +88,10 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			if !representedObjectArraysAreEqual(oldValue, representedObjects) {
 				unreadCount = 0
 
+				isResettingSourceFilterForRepresentedObjects = true
+				sourceFilter = .all
+				isResettingSourceFilterForRepresentedObjects = false
+
 				selectionDidChange(nil)
 				isReplacingFeedSelection = true
 				if showsSearchResults {
@@ -137,7 +141,17 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	var sourceFilter: TimelineSourceFilter = .all {
 		didSet {
-			if sourceFilter != oldValue {
+			if sourceFilter != oldValue && !isResettingSourceFilterForRepresentedObjects {
+				if hidesReadArticlesInCurrentTimeline {
+					let selectedIDs = Set(selectedArticles.map(\.articleID))
+					let remaining = articles.filter { !$0.status.read || (selectedIDs.contains($0.articleID) && articleMatchesSourceFilter($0)) }
+					if remaining.count != articles.count {
+						performBlockAndRestoreSelection {
+							articles = remaining
+						}
+						return
+					}
+				}
 				rebuildDisplayRowsAndReload(animated: true)
 				delegate?.timelineArticlesDidChange(self)
 			}
@@ -153,7 +167,7 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	private var displayRows = [TimelineDisplayRow]()
-	private var pendingDeferredReadRemovalIDs = Set<String>()
+	private var isResettingSourceFilterForRepresentedObjects = false
 	private var isProgrammaticSelection = false
 
 	var articleCount: Int {
@@ -161,15 +175,22 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 	}
 
 	private var filteredArticles: [Article] {
+		guard sourceFilter != .all else {
+			return articles
+		}
+		return articles.filter(articleMatchesSourceFilter)
+	}
+
+	private func articleMatchesSourceFilter(_ article: Article) -> Bool {
 		switch sourceFilter {
 		case .all:
-			return articles
+			return true
 		case .rss:
-			return articles.filter { !$0.isSyntheticContent }
+			return !article.isSyntheticContent
 		case .inbox:
-			return articles.filter { $0.isReadLaterArticle }
+			return article.isReadLaterArticle
 		case .newsletter:
-			return articles.filter { $0.isNewsletterArticle }
+			return article.isNewsletterArticle
 		}
 	}
 
@@ -521,7 +542,6 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 		guard !showsSearchResults, let isFiltered = isReadFiltered else {
 			return
 		}
-		pendingDeferredReadRemovalIDs.removeAll()
 		delegate?.timelineInvalidatedRestorationState(self)
 		if !isFiltered && layout == .standard {
 			revealReadArticles()
@@ -582,14 +602,14 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 
 	@objc func timelineTableSingleClicked(_ sender: Any?) {
 		let row = tableView.clickedRow
-		guard row >= 0, let clickedArticle = article(atTableRow: row) else {
+		guard row >= 0,
+			  tableView.selectedRowIndexes.count == 1,
+			  tableView.isRowSelected(row),
+			  let clickedArticle = article(atTableRow: row) else {
 			return
 		}
 		if !clickedArticle.status.read {
 			markArticles(Set([clickedArticle]), statusKey: .read, flag: true)
-			if shouldDeferReadRemoval {
-				pendingDeferredReadRemovalIDs.insert(clickedArticle.articleID)
-			}
 		}
 		// Always notify activation even if the row was already selected (e.g. after pressing Esc).
 		delegate?.timelineDidActivateArticle(self, article: clickedArticle)
@@ -904,25 +924,6 @@ final class TimelineViewController: NSViewController, UndoableCommandRunner, Unr
 			isProgrammaticSelection = true
 			tableView.selectRowAndScrollToVisible(firstRow)
 			isProgrammaticSelection = false
-		}
-	}
-
-	func flushDeferredReadRemovalsIfNeeded() {
-		guard shouldDeferReadRemoval, !pendingDeferredReadRemovalIDs.isEmpty else {
-			pendingDeferredReadRemovalIDs.removeAll()
-			return
-		}
-		let selectedIDs = Set(selectedArticles.map(\.articleID))
-		let removableIDs = pendingDeferredReadRemovalIDs.subtracting(selectedIDs)
-		guard !removableIDs.isEmpty else {
-			return
-		}
-		pendingDeferredReadRemovalIDs.subtract(removableIDs)
-		let remaining = articles.filter { !removableIDs.contains($0.articleID) || !$0.status.read }
-		if remaining.count != articles.count {
-			performBlockAndRestoreSelection {
-				articles = remaining
-			}
 		}
 	}
 
@@ -1730,19 +1731,13 @@ extension TimelineViewController: NSTableViewDelegate {
 	func tableViewSelectionDidChange(_ notification: Notification) {
 		if selectedArticles.isEmpty {
 			selectionDidChange(nil)
-			flushDeferredReadRemovalsIfNeeded()
 			return
 		}
 
 		if selectedArticles.count == 1, let article = selectedArticles.first {
 			if !article.status.read {
 				markArticles(Set([article]), statusKey: .read, flag: true)
-				if shouldDeferReadRemoval {
-					pendingDeferredReadRemovalIDs.insert(article.articleID)
-				}
 			}
-			// Remove previously read items in Unread / filtered mode once user moves to another article.
-			flushDeferredReadRemovalsIfNeeded()
 
 			if !isProgrammaticSelection {
 				delegate?.timelineDidActivateArticle(self, article: article)
@@ -2237,7 +2232,7 @@ private extension TimelineViewController {
 
 	// MARK: - Appearance Change
 
-	private var shouldDeferReadRemoval: Bool {
+	private var hidesReadArticlesInCurrentTimeline: Bool {
 		if representedObjects?.count == 1, let first = representedObjects?.first as? SidebarItem {
 			if first.defaultReadFilterType == .alwaysRead {
 				return true

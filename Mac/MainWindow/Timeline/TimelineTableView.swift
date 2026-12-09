@@ -31,6 +31,12 @@ final class TimelineTableView: NSTableView {
 
 	// MARK: - NSResponder
 
+	override func mouseDown(with event: NSEvent) {
+		// AppKit does not automatically move firstResponder to an NSTableView when selectionHighlightStyle == .none.
+		window?.makeFirstResponderUnlessDescendantIsFirstResponder(self)
+		super.mouseDown(with: event)
+	}
+
 	override func keyDown(with event: NSEvent) {
 		if keyboardDelegate?.keydown(event, in: self) ?? false {
 			return

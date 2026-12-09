@@ -186,8 +186,8 @@ final class TimelineContainerViewController: NSViewController {
 
 	func setRepresentedObjects(_ objects: [AnyObject]?, mode: TimelineSourceMode) {
 		let vc = timelineViewController(for: mode)
-		vc.sourceFilter = .all
 		vc.representedObjects = objects
+		vc.sourceFilter = .all
 		refreshHeader()
 	}
 
@@ -220,10 +220,6 @@ final class TimelineContainerViewController: NSViewController {
 
 	func toggleReadFilter() {
 		regularTimelineViewController.toggleReadFilter()
-	}
-
-	func flushDeferredReadRemovalsIfNeeded() {
-		regularTimelineViewController.flushDeferredReadRemovalsIfNeeded()
 	}
 
 	func setSidebarCollapsed(_ collapsed: Bool) {

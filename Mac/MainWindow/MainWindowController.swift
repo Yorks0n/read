@@ -918,6 +918,7 @@ extension MainWindowController: TimelineContainerViewControllerDelegate {
 		if layoutMode == .management {
 			applyLayoutMode(.reading, animated: true)
 		}
+		makeTimelineViewFirstResponder()
 	}
 
 	func timelineReadFilterDidChange(_: TimelineContainerViewController, isFiltered: Bool) {
@@ -1588,10 +1589,6 @@ private extension MainWindowController {
 		}
 		magicPlusOverlayView.isHidden = isFocus
 
-		if previousMode != .management && mode == .management {
-			timelineContainerViewController?.flushDeferredReadRemovalsIfNeeded()
-		}
-
 		// When expanding out of Management mode, unhide detail view before animating so it glides in smoothly.
 		if !isManagement, let detailView = detailViewController?.view, detailView.isHidden {
 			detailView.alphaValue = shouldAnimate ? 0.0 : 1.0
@@ -1746,6 +1743,7 @@ private extension MainWindowController {
 				}
 				self.currentTimelineViewController?.goToDeepLink(for: article.pathUserInfo)
 				self.applyLayoutMode(.reading, animated: true)
+				self.makeTimelineViewFirstResponder()
 			}
 		}
 	}
@@ -2343,11 +2341,10 @@ private extension MainWindowController {
 	}
 
 	func makeTimelineViewFirstResponder() {
-
-		guard let window = window, let timelineViewController = currentTimelineViewController else {
+		guard let window, let timelineViewController = currentTimelineViewController, timelineViewController.isViewLoaded, let tableView = timelineViewController.tableView else {
 			return
 		}
-		window.makeFirstResponderUnlessDescendantIsFirstResponder(timelineViewController.tableView)
+		window.makeFirstResponderUnlessDescendantIsFirstResponder(tableView)
 	}
 
 	func updateWindowTitle() {
