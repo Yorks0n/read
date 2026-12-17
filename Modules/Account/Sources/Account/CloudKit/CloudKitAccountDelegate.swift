@@ -895,6 +895,8 @@ enum CloudKitAccountDelegateError: LocalizedError, Sendable {
 			return
 		}
 
+		// Clear any stale pending `.deleted` sync status so re-saved items upload `.all` rather than deleting.
+		await syncDatabase.deleteStatuses(articleIDs, key: .deleted)
 		let syncStatuses = Set(articleIDs.map { SyncStatus(articleID: $0, key: .new, flag: true) })
 		await syncDatabase.insertStatuses(syncStatuses)
 		lastNoChangeSyncDate = nil

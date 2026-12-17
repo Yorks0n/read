@@ -22,6 +22,7 @@ import RSCore
 	var sourceFilter: TimelineSourceFilter = .all {
 		didSet {
 			if sourceFilter != oldValue {
+				sessionRetainedReadArticlesByID.removeAll()
 				rebuildVisibleSections(animated: true)
 			}
 		}
@@ -73,8 +74,12 @@ import RSCore
 	private var allFetchedArticles: [Article] = []
 	private var displayedArticlesFlat: [Article] = []
 	private var articlesByID: [String: Article] = [:]
-	private var pendingSessionRetainedReadIDs = Set<String>()
+	private var sessionRetainedReadArticlesByID: [String: Article] = [:]
 	private let reloadQueue = CoalescingQueue(name: "RillinkTimelineReload", interval: 0.22, maxInterval: 0.5)
+
+	private var hidesReadArticlesInCurrentTimeline: Bool {
+		!collection.isTrash && (isHidingReadItems || collection.isUnreadCollection)
+	}
 
 	init(collection: RillinkCollection) {
 		self.collection = collection
@@ -100,9 +105,8 @@ import RSCore
 		navigationController?.setNavigationBarHidden(true, animated: animated)
 		navigationController?.setToolbarHidden(true, animated: animated)
 		AppDefaults.lastOpenedCollectionKey = collection.persistenceKey
-		if !pendingSessionRetainedReadIDs.isEmpty {
-			pendingSessionRetainedReadIDs.removeAll()
-		}
+		// Preserve sessionRetainedReadArticlesByID when returning from Reader so newly read
+		// articles stay in place until the user switches collections or explicitly reloads.
 		fetchAndDisplayArticles(animated: false)
 	}
 
@@ -122,6 +126,9 @@ import RSCore
 			return
 		}
 		Haptics.notify(.success)
+		for article in unread {
+			sessionRetainedReadArticlesByID.removeValue(forKey: article.articleID)
+		}
 		markArticles(Set(unread), statusKey: .read, flag: true) { [weak self] in
 			self?.fetchAndDisplayArticles(animated: true)
 		}
@@ -136,6 +143,9 @@ import RSCore
 			return
 		}
 		Haptics.notify(.success)
+		for article in targets {
+			sessionRetainedReadArticlesByID.removeValue(forKey: article.articleID)
+		}
 		markArticles(Set(targets), statusKey: .read, flag: true) { [weak self] in
 			self?.fetchAndDisplayArticles(animated: true)
 		}
@@ -363,6 +373,7 @@ import RSCore
 	}
 
 	@objc private func handleHideReadItemsDidChange() {
+		sessionRetainedReadArticlesByID.removeAll()
 		rebuildVisibleSections(animated: true)
 	}
 
@@ -380,11 +391,47 @@ import RSCore
 			scheduleFullFetch()
 			return
 		}
+
+		let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key
+		let statusFlag = note.userInfo?[Account.UserInfoKey.statusFlag] as? Bool
+
+		// Keep articles that were already in this timeline visible after being marked read
+		// (e.g. while reading or swiping through articles in Reader) until switching folders or reloading.
+		if hidesReadArticlesInCurrentTimeline {
+			for id in articleIDs {
+				guard let article = articlesByID[id] else {
+					continue
+				}
+				if article.status.read || (statusKey == .read && statusFlag == true) {
+					sessionRetainedReadArticlesByID[id] = article
+				} else if !article.status.read {
+					sessionRetainedReadArticlesByID.removeValue(forKey: id)
+				}
+			}
+		}
+
+		let relevant = articleIDs.filter { articlesByID[$0] != nil }
+
+		if statusKey == .read {
+			if statusFlag == true {
+				if !relevant.isEmpty {
+					reconfigureArticleRows(Array(relevant))
+				}
+				return
+			}
+			if !relevant.isEmpty && relevant.count == articleIDs.count {
+				reconfigureArticleRows(Array(relevant))
+				return
+			}
+			scheduleFullFetch()
+			return
+		}
+
 		if collection.isUnreadCollection || collection.isArchiveCollection || collection.isInboxCollection || isHidingReadItems {
 			scheduleFullFetch()
 			return
 		}
-		let relevant = articleIDs.filter { articlesByID[$0] != nil }
+
 		if !relevant.isEmpty && relevant.count == articleIDs.count {
 			reconfigureArticleRows(Array(relevant))
 		} else {
@@ -421,10 +468,32 @@ import RSCore
 			guard let self else {
 				return
 			}
-			let fetched = await self.fetchRawArticles()
+			var fetched = await self.fetchRawArticles()
+			if self.collection.isUnreadCollection && !self.sessionRetainedReadArticlesByID.isEmpty {
+				let survivingRetained = await self.fetchSurvivingRetainedArticles()
+				self.sessionRetainedReadArticlesByID = Dictionary(uniqueKeysWithValues: survivingRetained.map { ($0.articleID, $0) })
+				fetched.formUnion(survivingRetained)
+			} else if !self.sessionRetainedReadArticlesByID.isEmpty {
+				let fetchedIDs = Set(fetched.map(\.articleID))
+				self.sessionRetainedReadArticlesByID = self.sessionRetainedReadArticlesByID.filter { fetchedIDs.contains($0.key) }
+			}
 			self.allFetchedArticles = Array(fetched)
 			self.rebuildVisibleSections(animated: animated)
 		}
+	}
+
+	private func fetchSurvivingRetainedArticles() async -> [Article] {
+		let retainedByAccount = Dictionary(grouping: sessionRetainedReadArticlesByID.values, by: \.accountID)
+		var surviving: [Article] = []
+		for (accountID, articles) in retainedByAccount {
+			guard let account = AccountManager.shared.existingAccount(accountID: accountID) else {
+				continue
+			}
+			let ids = Set(articles.map(\.articleID))
+			let refreshed = await account.fetchArticlesAsync(.articleIDs(ids))
+			surviving.append(contentsOf: refreshed.filter { !$0.isTrashedArticle })
+		}
+		return surviving
 	}
 
 	private func fetchRawArticles() async -> Set<Article> {
@@ -468,7 +537,7 @@ import RSCore
 
 		// Hide Read Items filter (not applicable to Trash or Unread which is already unread)
 		if isHidingReadItems && !collection.isTrash && !collection.isUnreadCollection {
-			filtered = filtered.filter { !$0.status.read || pendingSessionRetainedReadIDs.contains($0.articleID) }
+			filtered = filtered.filter { !$0.status.read || sessionRetainedReadArticlesByID[$0.articleID] != nil }
 		}
 
 		// Ordering (Spec Section 11.2)
@@ -557,6 +626,12 @@ import RSCore
 		}
 		if previousSnapshot.indexOfItem(.emptyState) != nil && snapshot.indexOfItem(.emptyState) != nil {
 			toReconfigure.append(.emptyState)
+		}
+		for articleID in sessionRetainedReadArticlesByID.keys {
+			let row = RowKind.article(articleID)
+			if previousSnapshot.indexOfItem(row) != nil && snapshot.indexOfItem(row) != nil {
+				toReconfigure.append(row)
+			}
 		}
 		if !toReconfigure.isEmpty {
 			snapshot.reconfigureItems(toReconfigure)
@@ -673,6 +748,7 @@ import RSCore
 
 	@objc private func handlePullToRefresh() {
 		Haptics.impact(.light)
+		sessionRetainedReadArticlesByID.removeAll()
 		coordinator?.refreshAllSources { [weak self] in
 			self?.refreshControl.endRefreshing()
 			self?.fetchAndDisplayArticles(animated: true)
@@ -710,6 +786,11 @@ import RSCore
 		}
 		let anyUnread = targets.contains { !$0.status.read }
 		Haptics.notify(.success)
+		if anyUnread {
+			for article in targets {
+				sessionRetainedReadArticlesByID.removeValue(forKey: article.articleID)
+			}
+		}
 		markArticles(Set(targets), statusKey: .read, flag: anyUnread) { [weak self] in
 			self?.isMultiSelecting = false
 			self?.fetchAndDisplayArticles(animated: true)
@@ -775,7 +856,9 @@ extension RillinkTimelineViewController: UICollectionViewDelegate {
 
 		// Create a fixed ReadingSession snapshot before opening Reader (Spec Section 6.3).
 		let session = ReadingSession(articles: displayedArticlesFlat, startingAt: article, isTrash: collection.isTrash)
-		pendingSessionRetainedReadIDs.insert(article.articleID)
+		if hidesReadArticlesInCurrentTimeline {
+			sessionRetainedReadArticlesByID[article.articleID] = article
+		}
 		coordinator?.openReader(session: session)
 	}
 }

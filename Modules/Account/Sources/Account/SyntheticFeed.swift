@@ -108,12 +108,17 @@ public extension Account {
 
 	/// Inserts or updates synthetic articles (Read Later / Newsletters / Trash) without purging older entries,
 	/// and triggers immediate iCloud sync when backed by CloudKit.
+	///
+	/// When `markUnread` is `true` (e.g. explicitly saving a Read Later link), any preserved read status
+	/// from an earlier copy (such as one previously read and moved to Trash) is reset to unread, and any
+	/// matching duplicate copy sitting in Trash is removed.
 	@discardableResult
 	func saveSyntheticItems(
 		_ parsedItems: Set<ParsedItem>,
 		toFeedURL feedURL: String,
 		defaultFeedName: String,
-		forceSyncIfUnchanged: Bool = false
+		forceSyncIfUnchanged: Bool = false,
+		markUnread: Bool = false
 	) async throws -> ArticleChanges {
 		guard !parsedItems.isEmpty else {
 			return ArticleChanges()
@@ -121,13 +126,38 @@ public extension Account {
 		let feed = try await ensureSyntheticFeed(url: feedURL, defaultName: defaultFeedName)
 		let changes = await updateAsync(feedID: feed.feedID, parsedItems: parsedItems, deleteOlder: false)
 
+		let savedArticleIDs = Set(parsedItems.map { Article.calculatedArticleID(feedID: feed.feedID, uniqueID: $0.uniqueID) })
+		var unmarkedIDs = Set<String>()
+		if markUnread {
+			unmarkedIDs = await updateStatusesAsync(articleIDs: savedArticleIDs, statusKey: .read, flag: false)
+			if !unmarkedIDs.isEmpty {
+				updateUnreadCounts(feeds: Set([feed]))
+			}
+		}
+
+		if markUnread && !SyntheticFeedIdentifier.isTrashFeedID(feed.feedID),
+		   let trashFeed = existingFeed(withURL: SyntheticFeedIdentifier.defaultTrashFeedURL) {
+			let candidateTrashIDs = Set(parsedItems.map { item in
+				let trashUniqueID = SyntheticFeedIdentifier.makeTrashUniqueID(originalFeedID: feed.feedID, originalUniqueID: item.uniqueID)
+				return Article.calculatedArticleID(feedID: trashFeed.feedID, uniqueID: trashUniqueID)
+			})
+			let existingTrashArticles = await fetchArticlesAsync(.articleIDs(candidateTrashIDs))
+			let existingTrashIDs = Set(existingTrashArticles.map(\.articleID))
+			if !existingTrashIDs.isEmpty {
+				try? await deleteSyntheticArticles(articleIDs: existingTrashIDs)
+			}
+		}
+
 		if let cloudKitDelegate = delegate as? CloudKitAccountDelegate {
 			let hasChangedArticles = !(changes.new?.isEmpty ?? true) || !(changes.updated?.isEmpty ?? true)
 			if hasChangedArticles {
 				await cloudKitDelegate.syncSyntheticArticleChanges(changes)
-			} else if forceSyncIfUnchanged {
-				let articleIDs = Set(parsedItems.map { Article.calculatedArticleID(feedID: feed.feedID, uniqueID: $0.uniqueID) })
-				await cloudKitDelegate.syncSyntheticArticleIDs(articleIDs)
+				let extraIDs = unmarkedIDs.subtracting(Set((changes.new ?? []).map(\.articleID)).union((changes.updated ?? []).map(\.articleID)))
+				if !extraIDs.isEmpty {
+					await cloudKitDelegate.syncSyntheticArticleIDs(extraIDs)
+				}
+			} else if forceSyncIfUnchanged || !unmarkedIDs.isEmpty {
+				await cloudKitDelegate.syncSyntheticArticleIDs(savedArticleIDs)
 			}
 		}
 

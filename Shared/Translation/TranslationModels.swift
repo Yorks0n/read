@@ -314,6 +314,25 @@ enum TranslationTargetLanguage: String, CaseIterable, Codable, Identifiable, Sen
 
 // MARK: - Settings Configuration
 
+enum TranslationThinkingMode: String, CaseIterable, Codable, Identifiable, Sendable {
+	case minimize
+	case low
+	case providerDefault
+
+	var id: String { rawValue }
+
+	var displayName: String {
+		switch self {
+		case .minimize:
+			return NSLocalizedString("Auto Minimize (Fastest)", comment: "Thinking mode: auto minimize")
+		case .low:
+			return NSLocalizedString("Low", comment: "Thinking mode: low")
+		case .providerDefault:
+			return NSLocalizedString("Provider Default", comment: "Thinking mode: provider default")
+		}
+	}
+}
+
 struct OpenAICompatibleConfig: Codable, Equatable, Sendable {
 	static let defaultSystemPrompt = """
 	You are a professional literary and technical translator. Translate each segment faithfully, naturally, and idiomatically into {{target_language}}.
@@ -332,6 +351,22 @@ struct OpenAICompatibleConfig: Codable, Equatable, Sendable {
 	var maxConcurrency: Int = 3
 	var requestTimeoutSeconds: Int = 45
 	var lazyViewportOnly: Bool = false
+	var thinkingMode: TranslationThinkingMode = .minimize
+
+	init() {}
+
+	init(from decoder: Decoder) throws {
+		let c = try decoder.container(keyedBy: CodingKeys.self)
+		preset = try c.decodeIfPresent(OpenAICompatiblePreset.self, forKey: .preset) ?? .openAI
+		baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? OpenAICompatiblePreset.openAI.defaultBaseURL
+		model = try c.decodeIfPresent(String.self, forKey: .model) ?? OpenAICompatiblePreset.openAI.defaultModel
+		customSystemPrompt = try c.decodeIfPresent(String.self, forKey: .customSystemPrompt) ?? ""
+		temperature = try c.decodeIfPresent(Double.self, forKey: .temperature) ?? 0.2
+		maxConcurrency = try c.decodeIfPresent(Int.self, forKey: .maxConcurrency) ?? 3
+		requestTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .requestTimeoutSeconds) ?? 45
+		lazyViewportOnly = try c.decodeIfPresent(Bool.self, forKey: .lazyViewportOnly) ?? false
+		thinkingMode = try c.decodeIfPresent(TranslationThinkingMode.self, forKey: .thinkingMode) ?? .minimize
+	}
 
 	var effectiveSystemPrompt: String {
 		let trimmed = customSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)

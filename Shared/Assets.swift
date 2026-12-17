@@ -40,7 +40,80 @@ struct Assets {
 		static let nextUnread = RSImage(symbol: "chevron.down.circle")!
 
 		nonisolated static var nnwFeedIcon: RSImage { RSImage(named: "nnwFeedIcon")! }
-		static var faviconTemplate: RSImage { RSImage(named: "faviconTemplateImage")! }
+		static let faviconTemplate: RSImage = makeDefaultGlobeTemplateImage()
+
+		/// Renders a crisp, Retina-backed wireframe globe template matching Rillink's SF Symbol aesthetic.
+		private static func makeDefaultGlobeTemplateImage() -> RSImage {
+			let canvasPoints: CGFloat = 32
+			let scale: CGFloat = 3
+			let pixelDim = Int(canvasPoints * scale)
+			let canvasSize = CGSize(width: canvasPoints, height: canvasPoints)
+
+#if os(macOS)
+			let config = NSImage.SymbolConfiguration(pointSize: 25, weight: .medium)
+			guard let symbol = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)?
+				.withSymbolConfiguration(config) else {
+				return RSImage(named: "faviconTemplateImage")!
+			}
+			guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+				  let ctx = CGContext(
+					data: nil,
+					width: pixelDim,
+					height: pixelDim,
+					bitsPerComponent: 8,
+					bytesPerRow: 0,
+					space: colorSpace,
+					bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+				  ) else {
+				return RSImage(named: "faviconTemplateImage")!
+			}
+			ctx.scaleBy(x: scale, y: scale)
+			NSGraphicsContext.saveGraphicsState()
+			NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+			let targetSide: CGFloat = 26
+			let symSize = symbol.size
+			let fitScale = min(targetSide / max(symSize.width, 1), targetSide / max(symSize.height, 1))
+			let drawSize = CGSize(width: symSize.width * fitScale, height: symSize.height * fitScale)
+			let drawRect = CGRect(
+				x: (canvasPoints - drawSize.width) * 0.5,
+				y: (canvasPoints - drawSize.height) * 0.5,
+				width: drawSize.width,
+				height: drawSize.height
+			)
+			symbol.draw(in: drawRect)
+			NSGraphicsContext.restoreGraphicsState()
+			guard let cgImage = ctx.makeImage() else {
+				return RSImage(named: "faviconTemplateImage")!
+			}
+			let result = NSImage(cgImage: cgImage, size: canvasSize)
+			result.isTemplate = true
+			return result
+#else
+			let config = UIImage.SymbolConfiguration(pointSize: 25, weight: .medium)
+			guard let symbol = UIImage(systemName: "globe", withConfiguration: config)?
+				.withTintColor(.black, renderingMode: .alwaysOriginal) else {
+				return RSImage(named: "faviconTemplateImage")!
+			}
+			let format = UIGraphicsImageRendererFormat()
+			format.scale = scale
+			format.opaque = false
+			let renderer = UIGraphicsImageRenderer(size: canvasSize, format: format)
+			let rendered = renderer.image { _ in
+				let targetSide: CGFloat = 26
+				let symSize = symbol.size
+				let fitScale = min(targetSide / max(symSize.width, 1), targetSide / max(symSize.height, 1))
+				let drawSize = CGSize(width: symSize.width * fitScale, height: symSize.height * fitScale)
+				let drawRect = CGRect(
+					x: (canvasPoints - drawSize.width) * 0.5,
+					y: (canvasPoints - drawSize.height) * 0.5,
+					width: drawSize.width,
+					height: drawSize.height
+				)
+				symbol.draw(in: drawRect)
+			}
+			return rendered.withRenderingMode(.alwaysTemplate)
+#endif
+		}
 
 		static let articleExtractorOff: RSImage = RSImage(symbol: "text.page")!
 		static let articleExtractorOn: RSImage = RSImage(symbol: "text.page.fill")!

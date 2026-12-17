@@ -380,6 +380,22 @@ struct TranslationSettingsView: View {
 			}
 
 			DisclosureGroup(NSLocalizedString("Advanced Options", comment: "Advanced translation options"), isExpanded: $showAdvanced) {
+				#if os(macOS)
+				RillinkSettingsDropdown(
+					label: NSLocalizedString("Model Thinking", comment: "Thinking mode picker"),
+					selection: $config.openAI.thinkingMode,
+					options: TranslationThinkingMode.allCases.map { .init(value: $0, title: $0.displayName) }
+				)
+				.onChange(of: config.openAI.thinkingMode) { _, _ in persistConfig() }
+				#else
+				Picker(NSLocalizedString("Model Thinking", comment: "Thinking mode picker"), selection: $config.openAI.thinkingMode) {
+					ForEach(TranslationThinkingMode.allCases) { mode in
+						Text(mode.displayName).tag(mode)
+					}
+				}
+				.onChange(of: config.openAI.thinkingMode) { _, _ in persistConfig() }
+				#endif
+
 				Toggle(
 					NSLocalizedString("Translate Only Visible Paragraphs (Save Tokens)", comment: "Lazy viewport translation toggle"),
 					isOn: $config.openAI.lazyViewportOnly

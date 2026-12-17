@@ -252,7 +252,8 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 			Set([parsedItem]),
 			toFeedURL: SyntheticFeedIdentifier.defaultReadLaterFeedURL,
 			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later feed name"),
-			forceSyncIfUnchanged: true
+			forceSyncIfUnchanged: true,
+			markUnread: true
 		)
 
 		Self.logger.info("ReadLaterManager: saved link '\(resolvedTitle, privacy: .public)' to account \(targetAccount.nameForDisplay, privacy: .public)")
@@ -334,7 +335,8 @@ enum ReadLaterExtractionPreference: String, CaseIterable, Identifiable, Codable,
 			Set([parsedItem]),
 			toFeedURL: SyntheticFeedIdentifier.defaultReadLaterFeedURL,
 			defaultFeedName: NSLocalizedString("Read Later", comment: "Read Later feed name"),
-			forceSyncIfUnchanged: true
+			forceSyncIfUnchanged: true,
+			markUnread: true
 		)
 
 		let sourceKind = article.isNewsletterArticle ? "newsletter" : "RSS"

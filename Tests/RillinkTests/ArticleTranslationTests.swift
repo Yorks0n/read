@@ -121,4 +121,103 @@ final class ArticleTranslationTests: XCTestCase {
 		XCTAssertEqual(merged.segments.count, 3)
 		XCTAssertEqual(merged.segments["tx-1"], "段落1")
 	}
+
+	func testThinkingStrategySelectionAndFallback() {
+		// Default minimize picks `reasoning_effort: "none"` for Gemini Flash and GPT-5.
+		XCTAssertEqual(
+			TranslationThinkingStrategy.initialStrategy(
+				baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+				model: "gemini-2.5-flash",
+				mode: .minimize
+			),
+			.reasoningEffortNone
+		)
+
+		// Mandatory-thinking models start directly at `"low"`.
+		XCTAssertEqual(
+			TranslationThinkingStrategy.initialStrategy(
+				baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+				model: "gemini-2.5-pro",
+				mode: .minimize
+			),
+			.reasoningEffortLow
+		)
+		XCTAssertEqual(
+			TranslationThinkingStrategy.initialStrategy(
+				baseURL: "https://api.openai.com/v1",
+				model: "o4-mini",
+				mode: .minimize
+			),
+			.reasoningEffortLow
+		)
+
+		// Non-reasoning models omit reasoning parameters.
+		XCTAssertEqual(
+			TranslationThinkingStrategy.initialStrategy(
+				baseURL: "https://api.openai.com/v1",
+				model: "gpt-4o-mini",
+				mode: .minimize
+			),
+			.omit
+		)
+
+		// DashScope / Qwen endpoints use `enable_thinking: false`.
+		XCTAssertEqual(
+			TranslationThinkingStrategy.initialStrategy(
+				baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+				model: "qwen3-32b",
+				mode: .minimize
+			),
+			.enableThinkingFalse
+		)
+
+		// Fallback ladder: mandatory thinking rejects `"none"` -> steps down to `"low"` -> `"omit"`.
+		XCTAssertEqual(
+			TranslationThinkingStrategy.nextFallback(
+				from: .reasoningEffortNone,
+				http400Message: "Invalid value for reasoning_effort: 'none' is not supported for this model"
+			),
+			.reasoningEffortLow
+		)
+		XCTAssertEqual(
+			TranslationThinkingStrategy.nextFallback(
+				from: .reasoningEffortLow,
+				http400Message: "Unsupported parameter: reasoning_effort"
+			),
+			.omit
+		)
+		// Unrecognized field name skips `"low"` and jumps straight to `.omit`.
+		XCTAssertEqual(
+			TranslationThinkingStrategy.nextFallback(
+				from: .reasoningEffortNone,
+				http400Message: "Unrecognized request argument supplied: reasoning_effort"
+			),
+			.omit
+		)
+		// Unrelated 400 error returns nil (no spurious retry).
+		XCTAssertNil(
+			TranslationThinkingStrategy.nextFallback(
+				from: .reasoningEffortNone,
+				http400Message: "context length exceeded"
+			)
+		)
+	}
+
+	func testOpenAIConfigDecodesLegacyPayloadWithoutThinkingMode() throws {
+		let legacyJSON = """
+		{
+			"preset": "gemini",
+			"baseURL": "https://generativelanguage.googleapis.com/v1beta/openai",
+			"model": "gemini-2.5-flash",
+			"customSystemPrompt": "",
+			"temperature": 0.2,
+			"maxConcurrency": 3,
+			"requestTimeoutSeconds": 45,
+			"lazyViewportOnly": false
+		}
+		"""
+		let decoded = try JSONDecoder().decode(OpenAICompatibleConfig.self, from: Data(legacyJSON.utf8))
+		XCTAssertEqual(decoded.preset, .gemini)
+		XCTAssertEqual(decoded.thinkingMode, .minimize)
+	}
 }

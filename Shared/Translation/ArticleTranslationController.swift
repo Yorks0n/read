@@ -599,29 +599,43 @@ import RSWeb
 			translated[id] == nil && !inFlightIDs.contains(id) && !failedIDs.contains(id) && segmentsByID[id] != nil
 		}
 
-		// P0: Article Title + currently visible viewport blocks (small fast batch for instant first paint)
-		var p0Candidates = [String]()
-		if isEligible("tx-title") {
-			p0Candidates.append("tx-title")
-		}
-		for id in p0VisibleIDs where id != "tx-title" && isEligible(id) {
-			if !p0Candidates.contains(id) {
-				p0Candidates.append(id)
+		func appendUnique(_ source: [String], to destination: inout [String], seen: inout Set<String>) {
+			for id in source where isEligible(id) {
+				if seen.insert(id).inserted {
+					destination.append(id)
+				}
 			}
 		}
+
+		// P0: Article Title + currently visible viewport blocks.
+		// For LLM providers, top up short single-sentence paragraphs with lookahead blocks
+		// up to the character budget so we avoid paying full RTT + thinking latency for tiny batches.
+		var p0Candidates = [String]()
+		var p0Seen = Set<String>()
+		if isEligible("tx-title") {
+			p0Candidates.append("tx-title")
+			p0Seen.insert("tx-title")
+		}
+		appendUnique(p0VisibleIDs, to: &p0Candidates, seen: &p0Seen)
 		if !p0Candidates.isEmpty {
-			return packBatch(from: p0Candidates, maxCount: isOpenAI ? 5 : 6, maxChars: isOpenAI ? 900 : 1200)
+			if isOpenAI {
+				appendUnique(p1LookaheadIDs, to: &p0Candidates, seen: &p0Seen)
+				if allowBackgroundP2 {
+					appendUnique(extractedSegments.map(\.id), to: &p0Candidates, seen: &p0Seen)
+				}
+			}
+			return packBatch(from: p0Candidates, maxCount: isOpenAI ? 18 : 6, maxChars: isOpenAI ? 1600 : 1200)
 		}
 
 		// P1: Lookahead blocks (~1-2 viewports ahead of scroll)
 		var p1Candidates = [String]()
-		for id in p1LookaheadIDs where isEligible(id) {
-			if !p1Candidates.contains(id) {
-				p1Candidates.append(id)
-			}
-		}
+		var p1Seen = Set<String>()
+		appendUnique(p1LookaheadIDs, to: &p1Candidates, seen: &p1Seen)
 		if !p1Candidates.isEmpty {
-			return packBatch(from: p1Candidates, maxCount: isOpenAI ? 8 : 8, maxChars: isOpenAI ? 1500 : 1800)
+			if isOpenAI && allowBackgroundP2 {
+				appendUnique(extractedSegments.map(\.id), to: &p1Candidates, seen: &p1Seen)
+			}
+			return packBatch(from: p1Candidates, maxCount: isOpenAI ? 28 : 10, maxChars: isOpenAI ? 3200 : 1800)
 		}
 
 		// P2: Background remainder of article
@@ -630,7 +644,7 @@ import RSWeb
 		}
 		let p2Candidates = extractedSegments.map(\.id).filter { isEligible($0) }
 		if !p2Candidates.isEmpty {
-			return packBatch(from: p2Candidates, maxCount: isOpenAI ? 10 : 10, maxChars: isOpenAI ? 1800 : 2200)
+			return packBatch(from: p2Candidates, maxCount: isOpenAI ? 36 : 14, maxChars: isOpenAI ? 4500 : 2400)
 		}
 
 		return nil

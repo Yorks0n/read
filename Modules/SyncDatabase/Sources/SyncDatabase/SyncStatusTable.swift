@@ -138,6 +138,21 @@ struct SyncStatusTable {
 		}
 	}
 
+	static func deleteStatuses(_ articleIDs: Set<String>, key: SyncStatus.Key, database: FMDatabase) throws {
+		guard !articleIDs.isEmpty else {
+			return
+		}
+
+		let operation = "Deleting \(articleIDs.count) \(key.rawValue) statuses"
+		var parameters = articleIDs.map { $0 as AnyObject }
+		let placeholders = NSString.rs_SQLValueList(withPlaceholders: UInt(articleIDs.count))
+		let deleteSQL = "delete from \(name) where articleID in \(placeholders) and key = ?"
+		parameters.append(key.rawValue as AnyObject)
+		guard database.executeUpdateInTransaction(deleteSQL, withArgumentsIn: parameters) else {
+			throw database.syncDatabaseError(operation: operation)
+		}
+	}
+
 	static func insertStatuses(_ statuses: Set<SyncStatus>, database: FMDatabase) throws {
 		let operation = "Queueing \(statuses.count) statuses to send"
 		database.beginTransaction()
