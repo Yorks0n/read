@@ -19,9 +19,55 @@ import UIKit
 		case displaySettings
 	}
 
+	/// Tunable interaction feel constants for long-press -> continuous scrub selection.
+	/// Modeled after Apple UIContextMenuInteraction / UIMenu / SpringBoard hysteresis behavior.
+	private enum ScrubTuning {
+		/// Initial post-popup grace window (seconds) to absorb involuntary thumb micro-drift
+		/// caused by the long-press haptic pulse and lift-off roll.
+		static let entranceSettleDelay: CFTimeInterval = 0.11
+
+		/// Movement radius (pt) required to engage scrub mode once the settle window elapses.
+		/// Keeps quick long-press-and-lift reliably in tap mode while feeling responsive on drag.
+		static let engageDistance: CGFloat = 14.0
+
+		/// Larger movement radius (pt) that lets fast power-user swipes engage scrub
+		/// immediately even during the initial settle window.
+		static let fastEngageDistance: CGFloat = 24.0
+
+		/// Vertical seam padding (pt) bridging the 2pt spacing between rows inside the same group.
+		static let intraGroupVerticalPadding: CGFloat = 1.5
+
+		/// Vertical stickiness (pt) keeping the currently highlighted row locked slightly past
+		/// its edge to prevent boundary chatter when hovering near a row border.
+		static let rowExitHysteresis: CGFloat = 3.0
+
+		/// Horizontal stickiness (pt) on the left boundary of the menu column.
+		static let horizontalExitHysteresis: CGFloat = 4.0
+
+		/// Edge zone height (pt) for gentle auto-scrolling when a menu overflows vertically.
+		static let autoScrollEdgeZone: CGFloat = 56.0
+
+		/// Maximum vertical auto-scroll speed (pt/s) when scrubbing near top/bottom edges.
+		static let autoScrollMaxSpeed: CGFloat = 260.0
+	}
+
+	private enum ScrubState {
+		case inactive
+		case waitingToEngage(anchorInOverlay: CGPoint, beganAt: CFTimeInterval)
+		case active
+	}
+
 	private var pageStack: [OverlayPage] = []
 	private var isTransitioning = false
 	private var presentedAtTimestamp: CFTimeInterval = 0
+	private var actionRowButtons: [OverlayActionRowButton] = []
+	private var scrubColumnMinX: CGFloat = 0
+	private var scrubState: ScrubState = .inactive
+	private weak var scrubHighlightedRow: OverlayActionRowButton?
+	private var isScrubHoveringCloseButton = false
+	private var lastScrubPoint: CGPoint?
+	private var autoScrollDisplayLink: CADisplayLink?
+	private var lastAutoScrollTimestamp: CFTimeInterval = 0
 
 	private let blurView = UIVisualEffectView(effect: nil)
 	private let dimView = UIView()
@@ -136,9 +182,17 @@ import UIKit
 		return false
 	}
 
+	override func willMove(toWindow newWindow: UIWindow?) {
+		super.willMove(toWindow: newWindow)
+		if newWindow == nil {
+			stopAutoScroll()
+		}
+	}
+
 	override func layoutSubviews() {
 		super.layoutSubviews()
 		updateScrollInsets()
+		updateMenuRowHitColumn()
 	}
 
 	private func updateScrollInsets() {
@@ -197,6 +251,7 @@ import UIKit
 		updateBackdropAppearance(forDisplayPanel: false)
 		layoutIfNeeded()
 		updateScrollInsets()
+		updateMenuRowHitColumn()
 		scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.contentInset.top), animated: false)
 
 		if !animated || Motion.reduceMotion {
@@ -251,6 +306,9 @@ import UIKit
 	}
 
 	func dismiss(animated: Bool = true, completion: @escaping () -> Void) {
+		stopAutoScroll()
+		resetScrubVisuals()
+		scrubState = .inactive
 		guard !isTransitioning else {
 			completion()
 			return
@@ -279,6 +337,276 @@ import UIKit
 				completion()
 			}
 		)
+	}
+
+	// MARK: - Long-Press Continuous Scrub Selection
+
+	/// Arms continuous scrub selection when the overlay was opened via a long-press gesture.
+	/// Lifting the finger before engaging scrub leaves the menu open for normal tapping.
+	func beginLongPressScrub(at pointInOverlay: CGPoint) {
+		stopAutoScroll()
+		resetScrubVisuals()
+		scrubState = .waitingToEngage(anchorInOverlay: pointInOverlay, beganAt: CACurrentMediaTime())
+		lastScrubPoint = pointInOverlay
+		Haptics.prepareSelection()
+	}
+
+	func updateLongPressScrub(at pointInOverlay: CGPoint) {
+		lastScrubPoint = pointInOverlay
+
+		switch scrubState {
+		case .inactive:
+			return
+
+		case .waitingToEngage(let anchor, let beganAt):
+			let distance = hypot(pointInOverlay.x - anchor.x, pointInOverlay.y - anchor.y)
+			let elapsed = CACurrentMediaTime() - beganAt
+			let shouldEngage = (elapsed >= ScrubTuning.entranceSettleDelay && distance >= ScrubTuning.engageDistance)
+				|| distance >= ScrubTuning.fastEngageDistance
+			guard shouldEngage else {
+				return
+			}
+			scrubState = .active
+			updateScrubSelection(at: pointInOverlay)
+			updateAutoScrollState(for: pointInOverlay)
+
+		case .active:
+			updateScrubSelection(at: pointInOverlay)
+			updateAutoScrollState(for: pointInOverlay)
+		}
+	}
+
+	func endLongPressScrub(at pointInOverlay: CGPoint, cancelled: Bool) {
+		stopAutoScroll()
+		lastScrubPoint = nil
+
+		switch scrubState {
+		case .inactive:
+			return
+
+		case .waitingToEngage:
+			// Finger lifted without dragging past the engagement threshold: keep menu open for tap.
+			scrubState = .inactive
+			resetScrubVisuals()
+
+		case .active:
+			if cancelled {
+				scrubState = .inactive
+				resetScrubVisuals()
+				return
+			}
+
+			// Refresh selection at final release coordinates so fast flicks land accurately.
+			updateScrubSelection(at: pointInOverlay, allowHaptic: false)
+			let selectedRow = scrubHighlightedRow
+			scrubState = .inactive
+			resetScrubVisuals()
+
+			if let selectedRow {
+				handleItemSelection(selectedRow.item, fromScrubRelease: true)
+			} else {
+				// Released in an empty / non-selectable area while scrubbing: cancel menu.
+				onDismissRequested?()
+			}
+		}
+	}
+
+	private func updateMenuRowHitColumn() {
+		guard bounds.width > 0, !actionRowButtons.isEmpty else {
+			scrubColumnMinX = 0
+			return
+		}
+
+		var minVisualX = bounds.width
+		for row in actionRowButtons {
+			let candidate = row.visualContentMinX
+			if candidate > 0 {
+				minVisualX = min(minVisualX, candidate)
+			}
+		}
+
+		// Frame all rows in a unified right-aligned column while preserving a clear left cancel gutter.
+		let rawMinX = minVisualX - 24
+		let desiredColumnMinX = min(rawMinX, bounds.width * 0.44)
+		let columnMinX = max(desiredColumnMinX, 12)
+		scrubColumnMinX = columnMinX
+
+		for row in actionRowButtons {
+			row.updateHighlightPillLeading(columnMinX)
+		}
+	}
+
+	private func updateScrubSelection(at pointInOverlay: CGPoint, allowHaptic: Bool = true) {
+		let targetRow = rowForScrub(at: pointInOverlay)
+
+		if targetRow !== scrubHighlightedRow {
+			scrubHighlightedRow?.setScrubHighlighted(false)
+			scrubHighlightedRow = targetRow
+			targetRow?.setScrubHighlighted(true)
+			if allowHaptic, targetRow != nil {
+				Haptics.selection()
+			}
+		}
+
+		let hoveringClose = targetRow == nil && closeButton.frame.insetBy(dx: -16, dy: -16).contains(pointInOverlay)
+		if hoveringClose != isScrubHoveringCloseButton {
+			isScrubHoveringCloseButton = hoveringClose
+			updateCloseButtonScrubAppearance(highlighted: hoveringClose)
+			if allowHaptic, hoveringClose {
+				Haptics.selection()
+			}
+		}
+	}
+
+	private func rowForScrub(at pointInOverlay: CGPoint) -> OverlayActionRowButton? {
+		guard !isShowingDisplayPanel else {
+			return nil
+		}
+
+		let minXWithHysteresis = scrubHighlightedRow != nil
+			? max(0, scrubColumnMinX - ScrubTuning.horizontalExitHysteresis)
+			: scrubColumnMinX
+		guard pointInOverlay.x >= minXWithHysteresis else {
+			return nil
+		}
+
+		// First check strict bounds of any other enabled row so row-to-row transitions feel instant.
+		for row in actionRowButtons where row.isEnabled {
+			let frameInOverlay = row.convert(row.bounds, to: self)
+			guard frameInOverlay.maxY > 0, frameInOverlay.minY < bounds.height else {
+				continue
+			}
+			if pointInOverlay.y >= frameInOverlay.minY && pointInOverlay.y <= frameInOverlay.maxY {
+				if row !== scrubHighlightedRow && pointInOverlay.x >= scrubColumnMinX {
+					return row
+				}
+			}
+		}
+
+		// Keep the currently highlighted row sticky within its vertical/horizontal exit hysteresis.
+		if let current = scrubHighlightedRow, current.isEnabled {
+			let frameInOverlay = current.convert(current.bounds, to: self)
+			let stickyTop = frameInOverlay.minY - ScrubTuning.rowExitHysteresis
+			let stickyBottom = frameInOverlay.maxY + ScrubTuning.rowExitHysteresis
+			if pointInOverlay.y >= stickyTop && pointInOverlay.y <= stickyBottom {
+				return current
+			}
+		}
+
+		// Otherwise check padded row frames (bridging the 2pt intra-group seam, leaving 26pt group gaps empty).
+		guard pointInOverlay.x >= scrubColumnMinX else {
+			return nil
+		}
+		for row in actionRowButtons where row.isEnabled {
+			let frameInOverlay = row.convert(row.bounds, to: self)
+			guard frameInOverlay.maxY > 0, frameInOverlay.minY < bounds.height else {
+				continue
+			}
+			let paddedTop = frameInOverlay.minY - ScrubTuning.intraGroupVerticalPadding
+			let paddedBottom = frameInOverlay.maxY + ScrubTuning.intraGroupVerticalPadding
+			if pointInOverlay.y >= paddedTop && pointInOverlay.y <= paddedBottom {
+				return row
+			}
+		}
+
+		return nil
+	}
+
+	private func resetScrubVisuals() {
+		scrubHighlightedRow?.setScrubHighlighted(false)
+		scrubHighlightedRow = nil
+		if isScrubHoveringCloseButton {
+			isScrubHoveringCloseButton = false
+			updateCloseButtonScrubAppearance(highlighted: false)
+		}
+	}
+
+	private func updateCloseButtonScrubAppearance(highlighted: Bool) {
+		let animations = {
+			self.closeButton.transform = highlighted && !Motion.reduceMotion
+				? CGAffineTransform(scaleX: 1.12, y: 1.12)
+				: .identity
+			self.closeButton.alpha = highlighted ? 1.0 : 0.96
+		}
+		if Motion.reduceMotion {
+			animations()
+		} else {
+			UIView.animate(
+				withDuration: 0.14,
+				delay: 0,
+				options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction],
+				animations: animations
+			)
+		}
+	}
+
+	// MARK: - Edge Auto-Scroll for Tall Overflowing Menus
+
+	private var isScrollViewScrollable: Bool {
+		let minY = -scrollView.contentInset.top
+		let maxY = scrollView.contentSize.height - scrollView.bounds.height + scrollView.contentInset.bottom
+		return maxY > minY + 1
+	}
+
+	private func autoScrollVelocity(for pointInOverlay: CGPoint) -> CGFloat {
+		guard isScrollViewScrollable else {
+			return 0
+		}
+		let topBoundary = safeAreaInsets.top + ScrubTuning.autoScrollEdgeZone
+		let bottomBoundary = bounds.height - safeAreaInsets.bottom - ScrubTuning.autoScrollEdgeZone
+
+		if pointInOverlay.y < topBoundary {
+			let ratio = min(max((topBoundary - pointInOverlay.y) / ScrubTuning.autoScrollEdgeZone, 0), 1)
+			return -ratio * ScrubTuning.autoScrollMaxSpeed
+		}
+		if pointInOverlay.y > bottomBoundary {
+			let ratio = min(max((pointInOverlay.y - bottomBoundary) / ScrubTuning.autoScrollEdgeZone, 0), 1)
+			return ratio * ScrubTuning.autoScrollMaxSpeed
+		}
+		return 0
+	}
+
+	private func updateAutoScrollState(for pointInOverlay: CGPoint) {
+		let velocity = autoScrollVelocity(for: pointInOverlay)
+		if abs(velocity) > 1 {
+			if autoScrollDisplayLink == nil {
+				lastAutoScrollTimestamp = CACurrentMediaTime()
+				let link = CADisplayLink(target: self, selector: #selector(handleAutoScrollTick(_:)))
+				link.add(to: .main, forMode: .common)
+				autoScrollDisplayLink = link
+			}
+		} else {
+			stopAutoScroll()
+		}
+	}
+
+	private func stopAutoScroll() {
+		autoScrollDisplayLink?.invalidate()
+		autoScrollDisplayLink = nil
+	}
+
+	@objc private func handleAutoScrollTick(_ displayLink: CADisplayLink) {
+		guard case .active = scrubState, let point = lastScrubPoint else {
+			stopAutoScroll()
+			return
+		}
+		let now = CACurrentMediaTime()
+		let dt = min(max(now - lastAutoScrollTimestamp, 0), 0.05)
+		lastAutoScrollTimestamp = now
+
+		let velocity = autoScrollVelocity(for: point)
+		guard abs(velocity) > 1 else {
+			stopAutoScroll()
+			return
+		}
+
+		let minY = -scrollView.contentInset.top
+		let maxY = max(minY, scrollView.contentSize.height - scrollView.bounds.height + scrollView.contentInset.bottom)
+		let nextY = min(max(scrollView.contentOffset.y + velocity * CGFloat(dt), minY), maxY)
+		if abs(nextY - scrollView.contentOffset.y) > 0.25 {
+			scrollView.contentOffset.y = nextY
+			updateScrubSelection(at: point)
+		}
 	}
 
 	// MARK: - Submenu Navigation
@@ -323,6 +651,7 @@ import UIKit
 			updateBackdropAppearance(forDisplayPanel: isDisplay)
 			layoutIfNeeded()
 			updateScrollInsets()
+			updateMenuRowHitColumn()
 			return
 		}
 
@@ -334,6 +663,7 @@ import UIKit
 			self.updateBackdropAppearance(forDisplayPanel: isDisplay)
 			self.layoutIfNeeded()
 			self.updateScrollInsets()
+			self.updateMenuRowHitColumn()
 			self.scrollView.setContentOffset(CGPoint(x: 0, y: -self.scrollView.contentInset.top), animated: false)
 			self.contentHostView.transform = CGAffineTransform(translationX: offset, y: 0)
 			UIView.animate(
@@ -353,6 +683,9 @@ import UIKit
 	// MARK: - Building Menu Views
 
 	private func rebuildContent(for page: OverlayPage) {
+		stopAutoScroll()
+		resetScrubVisuals()
+		actionRowButtons.removeAll()
 		for view in groupsStackView.arrangedSubviews {
 			groupsStackView.removeArrangedSubview(view)
 			view.removeFromSuperview()
@@ -442,6 +775,7 @@ import UIKit
 					self?.handleItemLongPress(pressed)
 				}
 			)
+			actionRowButtons.append(row)
 			stack.addArrangedSubview(row)
 		}
 
@@ -466,11 +800,15 @@ import UIKit
 		pushSubmenu(submenu)
 	}
 
-	private func handleItemSelection(_ item: ActionMenuItem) {
+	private func handleItemSelection(_ item: ActionMenuItem, fromScrubRelease: Bool = false) {
 		guard item.isEnabled else {
 			return
 		}
-		Haptics.selection()
+		if fromScrubRelease {
+			Haptics.impact(item.isDestructive ? .medium : .light)
+		} else {
+			Haptics.selection()
+		}
 
 		if let submenu = item.submenu {
 			pushSubmenu(submenu)
@@ -623,12 +961,15 @@ extension ContextualActionOverlayView: UIGestureRecognizerDelegate {
 
 @MainActor private final class OverlayActionRowButton: UIControl {
 
-	private let item: ActionMenuItem
+	let item: ActionMenuItem
 	private let onTap: (ActionMenuItem) -> Void
 	private let onLongPress: ((ActionMenuItem) -> Void)?
+	private let highlightPillView = UIView()
+	private var highlightPillLeadingConstraint: NSLayoutConstraint?
 	private let titleLabel = UILabel()
 	private let iconImageView = UIImageView()
 	private let checkImageView = UIImageView()
+	private var isScrubHighlighted = false
 
 	init(
 		item: ActionMenuItem,
@@ -646,6 +987,31 @@ extension ContextualActionOverlayView: UIGestureRecognizerDelegate {
 		fatalError("init(coder:) has not been implemented")
 	}
 
+	var visualContentMinX: CGFloat {
+		// Use center/bounds so micro-transforms during scrub highlight never skew column layout.
+		let labelMinX = titleLabel.center.x - titleLabel.bounds.width * 0.5
+		if !checkImageView.isHidden {
+			let checkMinX = checkImageView.center.x - checkImageView.bounds.width * 0.5
+			return min(labelMinX, checkMinX)
+		}
+		return labelMinX
+	}
+
+	func updateHighlightPillLeading(_ leadingInset: CGFloat) {
+		let clamped = max(10, leadingInset)
+		if highlightPillLeadingConstraint?.constant != clamped {
+			highlightPillLeadingConstraint?.constant = clamped
+		}
+	}
+
+	func setScrubHighlighted(_ highlighted: Bool) {
+		guard isScrubHighlighted != highlighted else {
+			return
+		}
+		isScrubHighlighted = highlighted
+		updateHighlightAppearance(animated: true)
+	}
+
 	private func setup() {
 		translatesAutoresizingMaskIntoConstraints = false
 		isEnabled = item.isEnabled
@@ -657,6 +1023,15 @@ extension ContextualActionOverlayView: UIGestureRecognizerDelegate {
 		let rightInset = DesignTokens.Layout.menuRightInset
 		let spacing = DesignTokens.Layout.menuTextIconSpacing
 		let iconSize = DesignTokens.Layout.menuIconSize
+
+		highlightPillView.translatesAutoresizingMaskIntoConstraints = false
+		highlightPillView.isUserInteractionEnabled = false
+		highlightPillView.layer.cornerRadius = 14
+		highlightPillView.layer.cornerCurve = .continuous
+		highlightPillView.alpha = 0
+		if !Motion.reduceMotion {
+			highlightPillView.transform = CGAffineTransform(scaleX: 0.985, y: 0.96)
+		}
 
 		titleLabel.translatesAutoresizingMaskIntoConstraints = false
 		titleLabel.text = item.title
@@ -691,12 +1066,21 @@ extension ContextualActionOverlayView: UIGestureRecognizerDelegate {
 		checkImageView.tintColor = DesignTokens.Colors.accentAction
 		checkImageView.isHidden = !(item.isSelected && item.showsCheckmarkWhenSelected)
 
+		addSubview(highlightPillView)
 		addSubview(checkImageView)
 		addSubview(titleLabel)
 		addSubview(iconImageView)
 
+		let pillLeading = highlightPillView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
+		highlightPillLeadingConstraint = pillLeading
+
 		NSLayoutConstraint.activate([
 			heightAnchor.constraint(greaterThanOrEqualToConstant: DesignTokens.Layout.menuRowHeight),
+
+			pillLeading,
+			highlightPillView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+			highlightPillView.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+			highlightPillView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
 
 			iconImageView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -rightInset),
 			iconImageView.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -721,15 +1105,65 @@ extension ContextualActionOverlayView: UIGestureRecognizerDelegate {
 			longPress.cancelsTouchesInView = true
 			addGestureRecognizer(longPress)
 		}
+
+		registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
+			self.updateHighlightAppearance(animated: false)
+		}
 	}
 
 	override var isHighlighted: Bool {
 		didSet {
-			let bg = isHighlighted ? DesignTokens.Colors.surfaceHighlight : .clear
-			UIView.animate(withDuration: 0.12) {
-				self.backgroundColor = bg
-			}
+			updateHighlightAppearance(animated: true)
 		}
+	}
+
+	private func highlightFillColor(forScrub: Bool) -> UIColor {
+		let isDark = traitCollection.userInterfaceStyle == .dark
+		if forScrub {
+			if item.isDestructive {
+				return DesignTokens.Colors.destructive.withAlphaComponent(isDark ? 0.20 : 0.14)
+			}
+			return isDark
+				? DesignTokens.Colors.hex(0xE9EBEF, alpha: 0.13)
+				: DesignTokens.Colors.hex(0x292E35, alpha: 0.095)
+		}
+		return DesignTokens.Colors.surfaceHighlight
+	}
+
+	private func updateHighlightAppearance(animated: Bool) {
+		let active = isScrubHighlighted || isHighlighted
+		let fillColor = active ? highlightFillColor(forScrub: isScrubHighlighted) : .clear
+		let contentTransform: CGAffineTransform
+		let pillTransform: CGAffineTransform
+		if isScrubHighlighted && !Motion.reduceMotion {
+			contentTransform = CGAffineTransform(translationX: -4, y: 0)
+			pillTransform = .identity
+		} else {
+			contentTransform = .identity
+			pillTransform = active ? .identity : CGAffineTransform(scaleX: 0.985, y: 0.96)
+		}
+
+		let apply = {
+			self.highlightPillView.backgroundColor = fillColor
+			self.highlightPillView.alpha = active ? 1 : 0
+			self.highlightPillView.transform = pillTransform
+			self.titleLabel.transform = contentTransform
+			self.iconImageView.transform = contentTransform
+			self.checkImageView.transform = contentTransform
+		}
+
+		if !animated || Motion.reduceMotion {
+			apply()
+			return
+		}
+
+		let duration: TimeInterval = active ? 0.10 : 0.14
+		UIView.animate(
+			withDuration: duration,
+			delay: 0,
+			options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction],
+			animations: apply
+		)
 	}
 
 	@objc private func handleTouchUpInside() {

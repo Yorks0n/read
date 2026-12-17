@@ -18,6 +18,7 @@ import RSCore
 
 	let rootViewController: RillinkGestureContainerViewController
 	private let homeViewController: RillinkHomeViewController
+	private weak var activeLongPressGesture: UILongPressGestureRecognizer?
 
 	override init() {
 		let home = RillinkHomeViewController()
@@ -131,12 +132,55 @@ import RSCore
 
 	// MARK: - Contextual Action Overlay Presentation
 
-	func presentContextMenu(for context: MenuContext) {
+	func presentContextMenu(for context: MenuContext, longPressScrubAnchor: CGPoint? = nil) {
 		let screen = buildMenuScreen(for: context)
 		let onDisplayChange: (() -> Void)? = { [weak self] in
 			self?.activeReaderController?.applyLiveTypography(animated: true)
 		}
-		rootViewController.presentOverlay(screen: screen, onDisplayChange: onDisplayChange)
+		rootViewController.presentOverlay(
+			screen: screen,
+			onDisplayChange: onDisplayChange,
+			longPressScrubAnchor: longPressScrubAnchor
+		)
+	}
+
+	/// Unified handler for long-press context menus supporting continuous drag-to-select (scrub)
+	/// and release-to-trigger / empty-area-cancel without lifting the finger.
+	func handleContextMenuLongPress(
+		_ gesture: UILongPressGestureRecognizer,
+		contextProvider: () -> MenuContext?
+	) {
+		switch gesture.state {
+		case .began:
+			guard let context = contextProvider() else {
+				return
+			}
+			activeLongPressGesture = gesture
+			Haptics.impact(.light)
+			let anchorInContainer = gesture.location(in: rootViewController.view)
+			presentContextMenu(for: context, longPressScrubAnchor: anchorInContainer)
+
+		case .changed:
+			guard activeLongPressGesture === gesture else {
+				return
+			}
+			let pointInContainer = gesture.location(in: rootViewController.view)
+			rootViewController.updateLongPressScrub(at: pointInContainer)
+
+		case .ended, .cancelled, .failed:
+			guard activeLongPressGesture === gesture else {
+				return
+			}
+			activeLongPressGesture = nil
+			let pointInContainer = gesture.location(in: rootViewController.view)
+			rootViewController.endLongPressScrub(
+				at: pointInContainer,
+				cancelled: gesture.state != .ended
+			)
+
+		default:
+			break
+		}
 	}
 
 	// MARK: - ActionMenuProvider (Spec Sections 10, 11, 12, 13)

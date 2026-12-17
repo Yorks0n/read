@@ -89,30 +89,8 @@
     "%d min read" : {
       "comment" : "Estimated reading time"
     },
-    "%d saved article · %@ on disk" : {
-      "comment" : "Single archived article stats",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$d saved article · %2$@ on disk"
-          }
-        }
-      }
-    },
     "%d saved articles" : {
       "comment" : "Archive saved articles count"
-    },
-    "%d saved articles · %@ on disk" : {
-      "comment" : "Archived articles stats",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$d saved articles · %2$@ on disk"
-          }
-        }
-      }
     },
     "%d selected" : {
       "comment" : "Multi-select count"

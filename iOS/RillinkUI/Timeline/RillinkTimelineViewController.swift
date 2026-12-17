@@ -680,20 +680,21 @@ import RSCore
 	}
 
 	@objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-		guard gesture.state == .began, !isMultiSelecting else {
-			return
+		coordinator?.handleContextMenuLongPress(gesture) { [weak self] in
+			guard let self, !self.isMultiSelecting else {
+				return nil
+			}
+			let point = gesture.location(in: self.collectionView)
+			guard let indexPath = self.collectionView.indexPathForItem(at: point),
+				  case .article(let articleID) = self.dataSource.itemIdentifier(for: indexPath),
+				  let article = self.articlesByID[articleID] else {
+				return nil
+			}
+			if let cell = self.collectionView.cellForItem(at: indexPath) as? RillinkTimelineCell {
+				cell.flashLongPressHighlight()
+			}
+			return .article(article, isInTrash: self.collection.isTrash)
 		}
-		let point = gesture.location(in: collectionView)
-		guard let indexPath = collectionView.indexPathForItem(at: point),
-			  case .article(let articleID) = dataSource.itemIdentifier(for: indexPath),
-			  let article = articlesByID[articleID] else {
-			return
-		}
-		if let cell = collectionView.cellForItem(at: indexPath) as? RillinkTimelineCell {
-			cell.flashLongPressHighlight()
-		}
-		Haptics.impact(.light)
-		coordinator?.presentContextMenu(for: .article(article, isInTrash: collection.isTrash))
 	}
 
 	// MARK: - Multi-Select Batch Actions

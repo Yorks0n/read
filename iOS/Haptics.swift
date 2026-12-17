@@ -14,9 +14,15 @@ import UIKit
 	private static let softImpactGenerator = UIImpactFeedbackGenerator(style: .soft)
 	private static let notificationGenerator = UINotificationFeedbackGenerator()
 
+	/// Pre-warms the Taptic Engine so continuous scrub selection ticks fire with zero latency.
+	static func prepareSelection() {
+		selectionGenerator.prepare()
+	}
+
 	/// Subtle tick for state toggles (read/unread, filter toggle, disclosure).
 	static func selection() {
 		selectionGenerator.selectionChanged()
+		selectionGenerator.prepare()
 	}
 
 	/// Crisp tactile tap for intentional editorial actions (star, Reader View, swipe/long-press menu trigger).

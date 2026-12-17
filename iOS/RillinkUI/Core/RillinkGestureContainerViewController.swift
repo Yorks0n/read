@@ -88,7 +88,11 @@ import UIKit
 	}
 
 	/// Presents the unified right-aligned Contextual Action Overlay (used for both swipe release and long-press).
-	func presentOverlay(screen: ActionMenuScreen, onDisplayChange: (() -> Void)? = nil) {
+	func presentOverlay(
+		screen: ActionMenuScreen,
+		onDisplayChange: (() -> Void)? = nil,
+		longPressScrubAnchor: CGPoint? = nil
+	) {
 		dismissOverlay(animated: false)
 
 		let overlay = ContextualActionOverlayView(frame: view.bounds)
@@ -112,6 +116,27 @@ import UIKit
 		activeOverlay = overlay
 		gestureState = .presented
 		overlay.present(screen: screen, animated: true)
+
+		if let anchorInContainer = longPressScrubAnchor {
+			let anchorInOverlay = overlay.convert(anchorInContainer, from: view)
+			overlay.beginLongPressScrub(at: anchorInOverlay)
+		}
+	}
+
+	func updateLongPressScrub(at pointInContainer: CGPoint) {
+		guard let overlay = activeOverlay else {
+			return
+		}
+		let pointInOverlay = overlay.convert(pointInContainer, from: view)
+		overlay.updateLongPressScrub(at: pointInOverlay)
+	}
+
+	func endLongPressScrub(at pointInContainer: CGPoint, cancelled: Bool) {
+		guard let overlay = activeOverlay else {
+			return
+		}
+		let pointInOverlay = overlay.convert(pointInContainer, from: view)
+		overlay.endLongPressScrub(at: pointInOverlay, cancelled: cancelled)
 	}
 
 	func dismissOverlay(animated: Bool, completion: (() -> Void)? = nil) {

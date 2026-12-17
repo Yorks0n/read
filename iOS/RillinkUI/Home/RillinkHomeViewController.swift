@@ -383,34 +383,40 @@ import RSCore
 	}
 
 	@objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-		guard gesture.state == .began else {
-			return
-		}
-		let point = gesture.location(in: collectionView)
-		guard let indexPath = collectionView.indexPathForItem(at: point),
-			  let item = dataSource.itemIdentifier(for: indexPath) else {
-			return
-		}
-
-		// Instant tactile feedback matching left-swipe + immediate menu presentation without waiting for touch-up.
-		if let cell = collectionView.cellForItem(at: indexPath) as? RillinkHomeRowCell {
-			cell.flashLongPressHighlight()
-		}
-		Haptics.impact(.light)
-
-		switch item {
-		case .system(let kind):
-			coordinator?.presentContextMenu(for: .systemCollection(kind))
-		case .folder(let accountID, let folderID):
-			if let folder = foldersByKey[folderKey(accountID: accountID, folderID: folderID)] {
-				coordinator?.presentContextMenu(for: .folder(folder))
+		coordinator?.handleContextMenuLongPress(gesture) { [weak self] in
+			guard let self else {
+				return nil
 			}
-		case .feed(let accountID, let feedID):
-			if let feed = feedsByKey[feedKey(accountID: accountID, feedID: feedID)] {
-				coordinator?.presentContextMenu(for: .feed(feed))
+			let point = gesture.location(in: self.collectionView)
+			guard let indexPath = self.collectionView.indexPathForItem(at: point),
+				  let item = self.dataSource.itemIdentifier(for: indexPath) else {
+				return nil
 			}
-		case .gestureHint:
-			break
+
+			let context: MenuContext?
+			switch item {
+			case .system(let kind):
+				context = .systemCollection(kind)
+			case .folder(let accountID, let folderID):
+				if let folder = self.foldersByKey[self.folderKey(accountID: accountID, folderID: folderID)] {
+					context = .folder(folder)
+				} else {
+					context = nil
+				}
+			case .feed(let accountID, let feedID):
+				if let feed = self.feedsByKey[self.feedKey(accountID: accountID, feedID: feedID)] {
+					context = .feed(feed)
+				} else {
+					context = nil
+				}
+			case .gestureHint:
+				context = nil
+			}
+
+			if context != nil, let cell = self.collectionView.cellForItem(at: indexPath) as? RillinkHomeRowCell {
+				cell.flashLongPressHighlight()
+			}
+			return context
 		}
 	}
 }

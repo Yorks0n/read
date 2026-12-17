@@ -192,17 +192,18 @@ import RSCore
 	}
 
 	@objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-		guard gesture.state == .began else {
-			return
+		coordinator?.handleContextMenuLongPress(gesture) { [weak self] in
+			guard let self else {
+				return nil
+			}
+			let point = gesture.location(in: self.collectionView)
+			guard let indexPath = self.collectionView.indexPathForItem(at: point),
+				  let feedID = self.dataSource.itemIdentifier(for: indexPath),
+				  let feed = self.feedsByID[feedID] else {
+				return nil
+			}
+			return .feed(feed)
 		}
-		let point = gesture.location(in: collectionView)
-		guard let indexPath = collectionView.indexPathForItem(at: point),
-			  let feedID = dataSource.itemIdentifier(for: indexPath),
-			  let feed = feedsByID[feedID] else {
-			return
-		}
-		Haptics.impact(.light)
-		coordinator?.presentContextMenu(for: .feed(feed))
 	}
 }
 
