@@ -44,6 +44,7 @@ enum MagicPlusContext {
 
 	nonisolated(unsafe) private var outsideClickMonitor: Any?
 	private var toastDismissWorkItem: DispatchWorkItem?
+	private var visibilityGeneration: UInt = 0
 
 	override init(frame frameRect: NSRect) {
 		super.init(frame: frameRect)
@@ -115,6 +116,47 @@ enum MagicPlusContext {
 			closeAll(animated: true)
 		} else {
 			openMenu(animated: true)
+		}
+	}
+
+	func setOverlayVisible(_ visible: Bool, animated: Bool) {
+		visibilityGeneration &+= 1
+		let generation = visibilityGeneration
+
+		if visible {
+			let wasHidden = isHidden || alphaValue < 0.99
+			isHidden = false
+			if animated && !Motion.reduceMotion && wasHidden {
+				superview?.layoutSubtreeIfNeeded()
+				layoutSubtreeIfNeeded()
+				alphaValue = 0.0
+				animateFABReveal()
+				Motion.animate(duration: Motion.fast, timingFunction: Motion.easeOut) {
+					self.animator().alphaValue = 1.0
+				}
+			} else {
+				fabButton.layer?.removeAnimation(forKey: "rillink.fab.reveal")
+				alphaValue = 1.0
+			}
+		} else {
+			closeAll(animated: false)
+			guard !isHidden else {
+				alphaValue = 0.0
+				return
+			}
+			if animated && !Motion.reduceMotion {
+				Motion.animate(duration: Motion.hover, timingFunction: Motion.easeOut, animations: {
+					self.animator().alphaValue = 0.0
+				}, completion: { [weak self] in
+					guard let self, self.visibilityGeneration == generation else {
+						return
+					}
+					self.isHidden = true
+				})
+			} else {
+				alphaValue = 0.0
+				isHidden = true
+			}
 		}
 	}
 
@@ -467,6 +509,25 @@ private extension MagicPlusOverlayView {
 
 	func rotateFAB(open: Bool, animated: Bool) {
 		fabButton.setOpen(open, animated: animated)
+	}
+
+	func animateFABReveal() {
+		guard !Motion.reduceMotion, let layer = fabButton.layer else {
+			return
+		}
+		let midX = fabButton.bounds.midX
+		let midY = fabButton.bounds.midY
+		var startTransform = CATransform3DMakeTranslation(midX, midY, 0)
+		startTransform = CATransform3DScale(startTransform, 0.86, 0.86, 1.0)
+		startTransform = CATransform3DTranslate(startTransform, -midX, -midY, 0)
+
+		let anim = CABasicAnimation(keyPath: "transform")
+		anim.fromValue = startTransform
+		anim.toValue = CATransform3DIdentity
+		anim.duration = Motion.fast
+		anim.timingFunction = Motion.easeOut
+		anim.isRemovedOnCompletion = true
+		layer.add(anim, forKey: "rillink.fab.reveal")
 	}
 
 	func installOutsideClickMonitor() {

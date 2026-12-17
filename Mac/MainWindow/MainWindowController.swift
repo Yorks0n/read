@@ -704,7 +704,10 @@ final class MainWindowController: NSWindowController, NSUserInterfaceValidations
 
 	@IBAction func toggleMagicPlus(_ sender: Any?) {
 		if layoutMode == .focus {
-			applyLayoutMode(.reading, animated: true)
+			applyLayoutMode(.reading, animated: true) { [weak self] in
+				self?.magicPlusOverlayView.toggleMenu()
+			}
+			return
 		}
 		magicPlusOverlayView.toggleMenu()
 	}
@@ -1463,7 +1466,10 @@ private extension MainWindowController {
 		timelineItem.canCollapse = true
 		timelineItem.titlebarSeparatorStyle = .none
 		if #available(macOS 26.0, *) {
-			timelineItem.automaticallyAdjustsSafeAreaInsets = true
+			// Keep the timeline adjacent to the opaque sidebar rather than extending underneath it.
+			// Allowing underlap causes simultaneous sidebar + timeline collapse/expand (Focus mode)
+			// to animate out of sync, continuously reflow the timeline table, and jump on completion.
+			timelineItem.automaticallyAdjustsSafeAreaInsets = false
 		}
 
 		let detailItem = NSSplitViewItem(viewController: detail)
@@ -1556,7 +1562,7 @@ private extension MainWindowController {
 
 	// MARK: - Rillink Three-Mode Layout Engine
 
-	func applyLayoutMode(_ mode: MainWindowLayoutMode, animated: Bool) {
+	func applyLayoutMode(_ mode: MainWindowLayoutMode, animated: Bool, completion: (() -> Void)? = nil) {
 		let previousMode = layoutMode
 		layoutMode = mode
 
@@ -1565,6 +1571,7 @@ private extension MainWindowController {
 			  let sidebarItem = sidebarSplitViewItem,
 			  let timelineItem = timelineSplitViewItem,
 			  let detailItem = detailSplitViewItem else {
+			completion?()
 			return
 		}
 
@@ -1585,9 +1592,14 @@ private extension MainWindowController {
 
 		detailViewController?.setFocusMode(isFocus)
 		if isFocus {
-			magicPlusOverlayView.closeAll(animated: false)
+			magicPlusOverlayView.setOverlayVisible(false, animated: shouldAnimate)
+		} else if previousMode == .focus {
+			// Keep the floating add button hidden while the sidebar & timeline panes glide back in,
+			// then reveal it smoothly once the timeline settles at its final width.
+			magicPlusOverlayView.setOverlayVisible(false, animated: false)
+		} else if magicPlusOverlayView.isHidden || magicPlusOverlayView.alphaValue < 0.99 {
+			magicPlusOverlayView.setOverlayVisible(true, animated: false)
 		}
-		magicPlusOverlayView.isHidden = isFocus
 
 		// When expanding out of Management mode, unhide detail view before animating so it glides in smoothly.
 		if !isManagement, let detailView = detailViewController?.view, detailView.isHidden {
@@ -1600,17 +1612,23 @@ private extension MainWindowController {
 				return
 			}
 			if deferDividerPositions {
-				// AppKit restores collapsed panes' geometry during the animation. Position the
-				// dividers once the expanded panes have their final frames.
+				// AppKit restores collapsed panes' geometry during the animation. Only adjust dividers
+				// if the settled frame differs (e.g. after a window resize while in Focus mode).
 				self.window?.contentView?.layoutSubtreeIfNeeded()
 				if let readingGeometry {
 					if let sidebarWidth = readingGeometry.sidebarWidth {
-						splitView.setPosition(sidebarWidth, ofDividerAt: 0)
+						let currentSidebarWidth = splitView.arrangedSubviews[0].frame.width
+						if abs(currentSidebarWidth - sidebarWidth) > 0.5 {
+							splitView.setPosition(sidebarWidth, ofDividerAt: 0)
+						}
 					}
 					let minimum = splitView.minPossiblePositionOfDivider(at: 1)
 					let maximum = splitView.maxPossiblePositionOfDivider(at: 1)
 					let dividerPosition = min(max(readingGeometry.readerDividerPosition, minimum), maximum)
-					splitView.setPosition(dividerPosition, ofDividerAt: 1)
+					let currentDividerPosition = splitView.arrangedSubviews[2].frame.minX - splitView.dividerThickness
+					if abs(currentDividerPosition - dividerPosition) > 0.5 {
+						splitView.setPosition(dividerPosition, ofDividerAt: 1)
+					}
 				} else {
 					self.applyPreferredDividerWidths(for: mode, in: splitView)
 				}
@@ -1624,7 +1642,12 @@ private extension MainWindowController {
 			}
 			self.layoutTransitionID = nil
 			self.updateTimelineMinimumThicknessForToolbar()
-			self.timelineContainerViewController?.fitTimelineToVisibleWidth()
+			self.timelineContainerViewController?.fitTimelineToVisibleWidth(forceRowRelayout: isManagement || previousMode == .management)
+			if !isFocus && (previousMode == .focus || self.magicPlusOverlayView.isHidden || self.magicPlusOverlayView.alphaValue < 0.99) {
+				self.window?.contentView?.layoutSubtreeIfNeeded()
+				self.magicPlusOverlayView.setOverlayVisible(true, animated: shouldAnimate)
+			}
+			completion?()
 		}
 
 		timelineContainerViewController?.setManagementMode(isManagement, animated: shouldAnimate)

@@ -246,9 +246,9 @@ final class TimelineContainerViewController: NSViewController {
 		refreshHeader()
 	}
 
-	func fitTimelineToVisibleWidth() {
-		regularTimelineViewController.fitTableViewToVisibleWidthInStandardLayout(forceRowRelayout: true)
-		searchTimelineViewController.fitTableViewToVisibleWidthInStandardLayout(forceRowRelayout: true)
+	func fitTimelineToVisibleWidth(forceRowRelayout: Bool = true) {
+		regularTimelineViewController.fitTableViewToVisibleWidthInStandardLayout(forceRowRelayout: forceRowRelayout)
+		searchTimelineViewController.fitTableViewToVisibleWidthInStandardLayout(forceRowRelayout: forceRowRelayout)
 	}
 }
 
