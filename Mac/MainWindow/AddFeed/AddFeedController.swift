@@ -13,10 +13,12 @@ import Account
 
 @MainActor final class AddFeedController: AddFeedWindowControllerDelegate {
 	private let hostWindow: NSWindow
+	private let selectAddedFeed: Bool
 	private var addFeedWindowController: AddFeedWindowController?
 
-	init(hostWindow: NSWindow) {
+	init(hostWindow: NSWindow, selectAddedFeed: Bool = true) {
 		self.hostWindow = hostWindow
+		self.selectAddedFeed = selectAddedFeed
 	}
 
 	func showAddFeedSheet(_ urlString: String? = nil, _ name: String? = nil, _ account: Account? = nil, _ folder: Folder? = nil) {
@@ -58,7 +60,9 @@ import Account
 			self.closeAddFeedSheet(.OK)
 			switch result {
 			case .success(let feed):
-				NotificationCenter.default.post(name: .UserDidAddFeed, object: self, userInfo: [UserInfoKey.feed: feed])
+				if self.selectAddedFeed {
+					NotificationCenter.default.post(name: .UserDidAddFeed, object: self, userInfo: [UserInfoKey.feed: feed])
+				}
 			case .failure(let error):
 				switch error {
 				case AccountError.createErrorAlreadySubscribed:

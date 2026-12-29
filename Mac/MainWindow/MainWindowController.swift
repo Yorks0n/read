@@ -1729,7 +1729,10 @@ private extension MainWindowController {
 			return .general
 		}
 		magicPlusOverlayView.onAddSubscription = { [weak self] in
-			NSApp.sendAction(#selector(AppDelegate.showAddFeedWindow(_:)), to: nil, from: self)
+			guard self != nil else {
+				return
+			}
+			appDelegate.showAddFeedWindow(preservingSelection: true)
 		}
 		magicPlusOverlayView.onNewFolder = { [weak self] in
 			NSApp.sendAction(#selector(AppDelegate.showAddFolderWindow(_:)), to: nil, from: self)
@@ -1738,9 +1741,8 @@ private extension MainWindowController {
 			appDelegate.showPreferencesWindow(selectingTab: "Newsletters")
 			_ = self
 		}
-		magicPlusOverlayView.onDidSaveLink = { [weak self] _ in
-			self?.sidebarViewController?.gotoInbox(self)
-		}
+		// Do not switch sidebar selection after saving a link so the currently open article keeps focus.
+		magicPlusOverlayView.onDidSaveLink = nil
 		magicPlusOverlayView.onCardVisibilityChanged = { [weak self] in
 			self?.currentTimelineViewController?.tableView?.refreshArticleHover()
 		}

@@ -252,6 +252,45 @@ import Testing
 		#expect(hoveredSidebarRowCount(in: outlineView) == 0)
 	}
 
+	@Test func magicPlusQuickSaveRestoresPreviousFirstResponderOnClose() {
+		let window = TestKeyWindow(
+			contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+			styleMask: [.titled, .closable],
+			backing: .buffered,
+			defer: false
+		)
+		let container = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+		let timeline = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 480))
+		let readerView = TestFocusableReaderView(frame: NSRect(x: 320, y: 0, width: 320, height: 480))
+		container.addSubview(timeline)
+		container.addSubview(readerView)
+		window.contentView = container
+
+		let overlay = MagicPlusOverlayView()
+		overlay.install(in: container, anchoredTo: timeline)
+		container.layoutSubtreeIfNeeded()
+
+		#expect(window.makeFirstResponder(readerView) == true)
+		#expect(window.firstResponder === readerView)
+
+		// Opening and closing the menu without moving focus keeps the reader view as first responder.
+		overlay.toggleMenu()
+		#expect(overlay.isMenuOpen == true)
+		#expect(window.firstResponder === readerView)
+
+		// Switching to Quick Save moves focus to the URL text field inside the overlay.
+		overlay.openQuickSaveCard()
+		#expect(overlay.isExpanded == true)
+		let fieldResponder = window.firstResponder as? NSView
+		#expect(fieldResponder != nil)
+		#expect(fieldResponder?.isDescendant(of: overlay) == true)
+
+		// Closing the Quick Save card restores keyboard focus back to the reader view.
+		overlay.closeAll(animated: false)
+		#expect(overlay.isExpanded == false)
+		#expect(window.firstResponder === readerView)
+	}
+
 	private func hoveredTimelineRowCount(in tableView: NSTableView) -> Int {
 		var count = 0
 		tableView.enumerateAvailableRowViews { rowView, _ in
@@ -284,6 +323,13 @@ private final class TestKeyWindow: NSWindow {
 
 	override var mouseLocationOutsideOfEventStream: NSPoint {
 		mockMouseLocation
+	}
+}
+
+private final class TestFocusableReaderView: NSView {
+
+	override var acceptsFirstResponder: Bool {
+		true
 	}
 }
 

@@ -135,8 +135,8 @@ let appName = "Rillink"
 		addFolderWindowController!.runSheetOnWindow(window)
 	}
 
-	func showAddFeedSheetOnWindow(_ window: NSWindow, urlString: String?, name: String?, account: Account?, folder: Folder?) {
-		addFeedController = AddFeedController(hostWindow: window)
+	func showAddFeedSheetOnWindow(_ window: NSWindow, urlString: String?, name: String?, account: Account?, folder: Folder?, selectAddedFeed: Bool = true) {
+		addFeedController = AddFeedController(hostWindow: window, selectAddedFeed: selectAddedFeed)
 		addFeedController?.showAddFeedSheet(urlString, name, account, folder)
 	}
 
@@ -527,13 +527,13 @@ let appName = "Rillink"
     }
 
 	// MARK: Add Feed
-	@MainActor func addFeed(_ urlString: String?, name: String? = nil, account: Account? = nil, folder: Folder? = nil) {
+	@MainActor func addFeed(_ urlString: String?, name: String? = nil, account: Account? = nil, folder: Folder? = nil, selectAddedFeed: Bool = true) {
 		let windowController = createAndShowMainWindowIfNecessary()
 		if windowController.isDisplayingSheet {
 			return
 		}
 
-		showAddFeedSheetOnWindow(windowController.window!, urlString: urlString, name: name, account: account, folder: folder)
+		showAddFeedSheetOnWindow(windowController.window!, urlString: urlString, name: name, account: account, folder: folder, selectAddedFeed: selectAddedFeed)
 	}
 
 	private func addFeedContainerFromSidebarSelection() -> Container? {
@@ -616,8 +616,15 @@ let appName = "Rillink"
 	}
 
 	@IBAction func showAddFeedWindow(_ sender: Any?) {
+		showAddFeedWindow(preservingSelection: false)
+	}
+
+	func showAddFeedWindow(preservingSelection: Bool) {
+		guard !AccountManager.shared.activeAccounts.isEmpty else {
+			return
+		}
 		let container = addFeedContainerFromSidebarSelection()
-		addFeed(nil, account: container?.account, folder: container as? Folder)
+		addFeed(nil, account: container?.account, folder: container as? Folder, selectAddedFeed: !preservingSelection)
 	}
 
 	@IBAction func showAddFolderWindow(_ sender: Any?) {

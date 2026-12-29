@@ -45,6 +45,7 @@ enum MagicPlusContext {
 	nonisolated(unsafe) private var outsideClickMonitor: Any?
 	private var toastDismissWorkItem: DispatchWorkItem?
 	private var visibilityGeneration: UInt = 0
+	private weak var previousFirstResponder: NSResponder?
 
 	override init(frame frameRect: NSRect) {
 		super.init(frame: frameRect)
@@ -167,6 +168,7 @@ enum MagicPlusContext {
 		isMenuOpen = false
 		isQuickSaveExpanded = false
 		removeOutsideClickMonitor()
+		restorePreviousFirstResponderIfNeeded()
 		rotateFAB(open: false, animated: animated)
 
 		let hideViews = {
@@ -189,6 +191,35 @@ enum MagicPlusContext {
 			menuCard.isHidden = true
 			quickSaveCard.isHidden = true
 		}
+		onCardVisibilityChanged?()
+	}
+
+	func openQuickSaveCard() {
+		capturePreviousFirstResponderIfNeeded()
+		isMenuOpen = false
+		isQuickSaveExpanded = true
+		menuCard.isHidden = true
+		menuCard.alphaValue = 0.0
+		quickSaveHintLabel.stringValue = NSLocalizedString("Press Return to extract & save offline", comment: "Quick Save hint")
+
+		// Auto-fill URL from clipboard if enabled and valid HTTP(S) URL.
+		if ReadLaterManager.shared.autoFillClipboardURL,
+		   let clipString = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+		   let url = URL(string: clipString),
+		   let scheme = url.scheme?.lowercased(),
+		   scheme == "http" || scheme == "https" {
+			urlTextField.stringValue = clipString
+		} else {
+			urlTextField.stringValue = ""
+		}
+
+		quickSaveCard.isHidden = false
+		layoutSubtreeIfNeeded()
+		animateCardSpringReveal(quickSaveCard)
+		Motion.animate(duration: Motion.fast, timingFunction: Motion.easeOut) {
+			self.quickSaveCard.animator().alphaValue = 1.0
+		}
+		window?.makeFirstResponder(urlTextField)
 		onCardVisibilityChanged?()
 	}
 
@@ -436,6 +467,7 @@ private extension MagicPlusOverlayView {
 	}
 
 	func openMenu(animated: Bool) {
+		capturePreviousFirstResponderIfNeeded()
 		let ctx = contextProvider?() ?? .general
 		rebuildMenuItems(for: ctx)
 
@@ -460,31 +492,35 @@ private extension MagicPlusOverlayView {
 		onCardVisibilityChanged?()
 	}
 
-	func openQuickSaveCard() {
-		isMenuOpen = false
-		isQuickSaveExpanded = true
-		menuCard.isHidden = true
-		menuCard.alphaValue = 0.0
+	func capturePreviousFirstResponderIfNeeded() {
+		guard previousFirstResponder == nil,
+			  let window,
+			  let responder = window.firstResponder else {
+			return
+		}
+		if let view = responder as? NSView, view.isDescendant(of: self) {
+			return
+		}
+		previousFirstResponder = responder
+	}
 
-		// Auto-fill URL from clipboard if enabled and valid HTTP(S) URL.
-		if ReadLaterManager.shared.autoFillClipboardURL,
-		   let clipString = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-		   let url = URL(string: clipString),
-		   let scheme = url.scheme?.lowercased(),
-		   scheme == "http" || scheme == "https" {
-			urlTextField.stringValue = clipString
+	func restorePreviousFirstResponderIfNeeded() {
+		let savedResponder = previousFirstResponder
+		previousFirstResponder = nil
+
+		guard let window,
+			  let currentResponder = window.firstResponder as? NSView,
+			  currentResponder.isDescendant(of: self) else {
+			return
+		}
+
+		if let savedView = savedResponder as? NSView,
+		   savedView.window === window,
+		   !savedView.isHiddenOrHasHiddenAncestor {
+			window.makeFirstResponder(savedView)
 		} else {
-			urlTextField.stringValue = ""
+			window.makeFirstResponder(nil)
 		}
-
-		quickSaveCard.isHidden = false
-		layoutSubtreeIfNeeded()
-		animateCardSpringReveal(quickSaveCard)
-		Motion.animate(duration: Motion.fast, timingFunction: Motion.easeOut) {
-			self.quickSaveCard.animator().alphaValue = 1.0
-		}
-		window?.makeFirstResponder(urlTextField)
-		onCardVisibilityChanged?()
 	}
 
 	func animateCardSpringReveal(_ card: NSView) {
@@ -558,6 +594,9 @@ private extension MagicPlusOverlayView {
 	}
 
 	@objc func submitQuickSave(_ sender: Any?) {
+		guard isQuickSaveExpanded else {
+			return
+		}
 		let raw = urlTextField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !raw.isEmpty else {
 			return
